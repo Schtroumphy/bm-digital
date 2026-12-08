@@ -1625,7 +1625,7 @@ button.tab { border: 0; background: none; font: inherit; font-weight: 700; }
 
 /* Savings blocks: « Virements » (Prévu, Viré) and « Dépenses » (Réel) side by side. */
 .line-grid.is-sav { grid-template-columns: minmax(0, 1fr) 62px 62px 84px; }
-.line-grid.is-sav.no-actual { grid-template-columns: minmax(0, 1fr) 62px; }
+.line-grid.is-sav.no-actual { grid-template-columns: minmax(0, 1fr) 62px 84px; }
 .sav-groups { padding-top: 6px; padding-bottom: 0; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
 .sav-group { padding: 0 0 2px; border-bottom: 2px solid; text-align: center; white-space: nowrap; }
 .sav-group.is-in { color: oklch(0.45 0.12 150); border-color: oklch(0.55 0.14 150); }

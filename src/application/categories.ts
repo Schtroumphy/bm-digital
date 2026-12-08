@@ -1,6 +1,6 @@
 import { categoryUsage, isCategorizableType, nextCategoryHue, parseCategoryName } from '../domain/categories';
 import { isMonthLocked } from '../domain/ledger';
-import { parseBudgetInput } from '../domain/categoryBudgets';
+import { monthInSentence, parseBudgetInput, planBudgetCopy } from '../domain/categoryBudgets';
 import type { BudgetData, MonthKey } from '../domain/types';
 
 /*
@@ -116,4 +116,30 @@ export function setCategoryBudget(d: BudgetData, categoryId: string, month: Mont
   if (next.length > 0) d.categoryBudgets = next;
   else delete d.categoryBudgets;
   return null;
+}
+
+/** What the copy of the budgets did (spec 0057). */
+export interface BudgetCopyResult {
+  source: MonthKey;
+  copied: number;
+  ignored: number;
+  /** Budgets of the source month (0 = nothing to copy from, RG5). */
+  sourceCount: number;
+}
+
+/**
+ * Copies into `month` the budgets of the previous month (spec 0057, RG1 to RG4): only categories with a budget there (0 included) and none in
+ * `month`, amounts as they are. Existing budgets and every other month stay untouched.
+ */
+export function copyPreviousMonthBudgets(d: BudgetData, month: MonthKey): BudgetCopyResult {
+  const plan = planBudgetCopy(d, month);
+  if (plan.toCopy.length > 0) d.categoryBudgets = [...(d.categoryBudgets ?? []), ...plan.toCopy];
+  return { source: plan.source, copied: plan.toCopy.length, ignored: plan.ignored, sourceCount: plan.sourceCount };
+}
+
+/** Message shown after the copy (RG6, RG7). */
+export function copyBudgetsMessage(r: BudgetCopyResult): string {
+  if (r.copied === 0) return r.sourceCount === 0 ? `Aucun budget en ${monthInSentence(r.source)}` : 'Rien à copier';
+  const done = `${r.copied} budget${r.copied > 1 ? 's' : ''} copié${r.copied > 1 ? 's' : ''} depuis ${monthInSentence(r.source)}`;
+  return r.ignored > 0 ? `${done}, ${r.ignored} ignoré${r.ignored > 1 ? 's' : ''} (déjà un budget ce mois-ci)` : done;
 }

@@ -1,5 +1,5 @@
-import { round2 } from './format';
-import type { BudgetData, MonthKey } from './types';
+import { addMonths, monthLabel, MONTH_NAMES, parseMonth, round2 } from './format';
+import type { BudgetData, CategoryBudget, MonthKey } from './types';
 
 /*
  * Budgets of the categories (spec 0054). Pure functions. A budget is indicative: it never changes the real amounts, the balances or the lines
@@ -38,4 +38,37 @@ export function parseBudgetInput(text: string): { value: number | null } | { err
   if (n < 0) return { error: 'Le budget ne peut pas être négatif' };
   if (n > BUDGET_MAX) return { error: 'Le budget ne peut pas dépasser 9 999 999 999,99 €' };
   return { value: n === 0 ? 0 : n }; // « -0 » becomes 0
+}
+
+/** Result of the copy of the budgets of the previous month (spec 0057). */
+export interface BudgetCopyPlan {
+  /** Civil month just before the month shown (RG1). */
+  source: MonthKey;
+  /** Budgets of the source month, for categories that still exist. */
+  sourceCount: number;
+  /** Budgets to create in the month shown: categories with a budget in the source and none in the month (RG3, RG4). */
+  toCopy: CategoryBudget[];
+  /** Source budgets left alone because the category already has a budget in the month (RG4). */
+  ignored: number;
+}
+
+/** Computes what the copy from the previous month would create. Pure: nothing is written. */
+export function planBudgetCopy(d: BudgetData, month: MonthKey): BudgetCopyPlan {
+  const source = addMonths(month, -1);
+  const known = new Set((d.categories ?? []).map(c => c.id));
+  const fromSource = (d.categoryBudgets ?? []).filter(b => b.month === source && known.has(b.categoryId));
+  const toCopy: CategoryBudget[] = [];
+  for (const b of fromSource) {
+    if (budgetOf(d, b.categoryId, month) === null) toCopy.push({ categoryId: b.categoryId, month, amount: b.amount });
+  }
+  return { source, sourceCount: fromSource.length, toCopy, ignored: fromSource.length - toCopy.length };
+}
+
+/** « octobre 2026 » (lower case, for a sentence). */
+export const monthInSentence = (k: MonthKey) => monthLabel(k).toLowerCase();
+
+/** « octobre », « d’octobre » : month name with its « de » (elision before a vowel). */
+export function ofMonthName(k: MonthKey): string {
+  const name = MONTH_NAMES[parseMonth(k).month];
+  return /^[aeiouéh]/.test(name) ? `d’${name}` : `de ${name}`;
 }

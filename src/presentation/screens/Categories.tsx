@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { addCategory, deleteCategory, renameCategory, setCategoryBudget, setCategoryEmoji, usedMessage } from '../../application/categories';
-import { budgetOf, parseBudgetInput, type BudgetGap } from '../../domain/categoryBudgets';
+import { addCategory, copyBudgetsMessage, copyPreviousMonthBudgets, deleteCategory, renameCategory, setCategoryBudget, setCategoryEmoji, usedMessage } from '../../application/categories';
+import { budgetOf, monthInSentence, ofMonthName, parseBudgetInput, planBudgetCopy, type BudgetGap } from '../../domain/categoryBudgets';
 import { categoryBreakdown, categoryEmoji, categoryEntries, categoryUsage, EMOJI_CHOICES, parseCategoryName, pieSlices, type CategoryShare } from '../../domain/categories';
 import { categoryIndicators, type IndicatorRow } from '../../domain/categoryIndicators';
 import { currentMonthKey, MONTH_SHORT, money, monthLabel, parseMonth, percent, rawNumber } from '../../domain/format';
@@ -52,7 +52,7 @@ export function CategoriesScreen({ month, onOpenOperations }: { month: MonthKey;
       <div id={`cat-panel-${tab}`} role="tabpanel" aria-labelledby={`cat-tab-${tab}`}>
         {tab === 'indicateurs' && <IndicatorsSection key={month} month={month} showBudgets={showBudgets} onToggleBudgets={toggleBudgets} />}
         {tab === 'repartition' && <BreakdownSection key={month} month={month} />}
-        {tab === 'gerer' && <ManageSection month={month} onOpenOperations={onOpenOperations} />}
+        {tab === 'gerer' && <ManageSection key={month} month={month} onOpenOperations={onOpenOperations} />}
       </div>
     </>
   );
@@ -398,6 +398,14 @@ function ManageSection({ month, onOpenOperations }: { month: MonthKey; onOpenOpe
     setName('');
     setError('');
   };
+  // Spec 0057: copy the budgets of the previous month into the month shown.
+  const plan = planBudgetCopy(data, month);
+  const copyBudgets = () => {
+    // The message comes from the plan on the data shown (update runs later, on a copy); the write recomputes it on the latest data.
+    setMessage(copyBudgetsMessage({ source: plan.source, copied: plan.toCopy.length, ignored: plan.ignored, sourceCount: plan.sourceCount }));
+    update(d => void copyPreviousMonthBudgets(d, month));
+    setError('');
+  };
   return (
     <section className="panel cat-panel" aria-label="Gérer">
       <div className="cat-title">Gérer</div>
@@ -405,6 +413,9 @@ function ManageSection({ month, onOpenOperations }: { month: MonthKey; onOpenOpe
         <input className="text-input" value={name} placeholder="Nouvelle catégorie…" aria-label="Nouvelle catégorie" onChange={e => { setName(e.target.value); setError(''); }} onKeyDown={e => e.key === 'Enter' && add()} />
         <button type="button" className="btn-dark" onClick={add}>
           Ajouter
+        </button>
+        <button type="button" className="btn-outline cat-copy" disabled={plan.sourceCount === 0} title={plan.sourceCount === 0 ? `Aucun budget en ${monthInSentence(plan.source)}` : undefined} onClick={copyBudgets}>
+          Copier le budget {ofMonthName(plan.source)}
         </button>
       </div>
       {error && <div className="alert-box" role="alert">{error}</div>}
