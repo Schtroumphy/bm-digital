@@ -32,6 +32,8 @@ export interface BankMovement {
   /** Key of the line, for a line or a check. */
   lineKey?: string;
   adjustmentId?: string;
+  /** Id of the operation (transaction) behind an expense or an entry of money, to open it in the Opérations tab. */
+  txId?: string;
   /** The month of the budget the entry is attached to, when it differs from the month of its bank date (spec 0015, RG4): for the tooltip. */
   attachedMonth?: MonthKey;
   /** Attached to the month but dated in another one: listed for information, counted in the balance of its bank date's month. */
@@ -108,7 +110,7 @@ export function realMovements(d: BudgetData, id: string, m: MonthKey): BankMovem
     }
     // An envelope expense paid in cash leaves the envelope's cash balance, never its account (spec 0026, RG6).
     if (isCashExpense(t) || accountIdOf(d, t.accountId) !== id) continue;
-    out.push({ date, label: movementLabel(d, t), amount: isMoneyIn(t.type) ? t.amount : -t.amount, kind: 'expense', imputation: imputationOf(d, t), ...(attached ? { attachedMonth: attached } : {}) });
+    out.push({ date, label: movementLabel(d, t), amount: isMoneyIn(t.type) ? t.amount : -t.amount, kind: 'expense', imputation: imputationOf(d, t), txId: t.id, ...(attached ? { attachedMonth: attached } : {}) });
   }
   // A transfer is real: both faces count, whatever the budget status of the accounts (RG2, RG12).
   out.push(...transferMovements(d, id, m));
@@ -129,7 +131,7 @@ export function beforeBudgetMovements(d: BudgetData, id: string): BankMovement[]
   for (const t of d.transactions) {
     const date = bankDateOf(t, d);
     if (date >= start || isCashExpense(t) || accountIdOf(d, t.accountId) !== id) continue;
-    out.push({ date, label: movementLabel(d, t), amount: isMoneyIn(t.type) ? t.amount : -t.amount, kind: 'expense', imputation: imputationOf(d, t), attachedMonth: t.month, beforeBudget: true });
+    out.push({ date, label: movementLabel(d, t), amount: isMoneyIn(t.type) ? t.amount : -t.amount, kind: 'expense', imputation: imputationOf(d, t), txId: t.id, attachedMonth: t.month, beforeBudget: true });
   }
   for (const mv of d.accountMovements ?? []) {
     if (mv.amount === 0 || isEnvelopesPool(id)) continue;

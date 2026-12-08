@@ -187,6 +187,8 @@ export type Database = {
           name: string
           opening_balance: number
           opening_confirmed: boolean | null
+          joint: boolean | null
+          favorite: boolean | null
           opening_month: string
           position: number
           user_id: string
@@ -202,6 +204,8 @@ export type Database = {
           name: string
           opening_balance?: number
           opening_confirmed?: boolean | null
+          joint?: boolean | null
+          favorite?: boolean | null
           opening_month: string
           position: number
           user_id?: string
@@ -217,6 +221,8 @@ export type Database = {
           name?: string
           opening_balance?: number
           opening_confirmed?: boolean | null
+          joint?: boolean | null
+          favorite?: boolean | null
           opening_month?: string
           position?: number
           user_id?: string

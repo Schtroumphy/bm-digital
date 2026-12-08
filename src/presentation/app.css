@@ -833,6 +833,10 @@ button.tab { border: 0; background: none; font: inherit; font-weight: 700; }
 .cpt-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cpt-open { all: unset; flex: 1; min-width: 0; font-weight: 700; font-size: 14px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cpt-open::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
+.cpt-fav { all: unset; position: relative; z-index: 1; cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 4px; color: rgba(32, 30, 29, 0.35); }
+.cpt-fav.is-on { color: #e0a100; }
+.cpt-fav:hover { color: #e0a100; }
+.cpt-fav:focus-visible { outline: 3px solid var(--violet-ink); border-radius: 6px; }
 .cpt-open:focus-visible::after { outline: 3px solid var(--violet-ink); outline-offset: 2px; }
 .cpt-tag { flex: none; padding: 1px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; background: var(--t-soft); color: var(--t-ink); }
 .cpt-solde { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }

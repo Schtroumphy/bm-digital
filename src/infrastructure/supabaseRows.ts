@@ -87,6 +87,8 @@ export function toRows(d: BudgetData): TableRows {
       kind: orNull(a.kind),
       envelope_id: orNull(a.envelopeId),
       opening_confirmed: orNull(a.openingConfirmed),
+      joint: orNull(a.joint),
+      favorite: orNull(a.favorite),
       position,
     }),
   );
@@ -372,6 +374,8 @@ export function fromRows(rows: ReadRows): BudgetData | null {
       kind: orUndefined(r.kind) as AccountKind | undefined,
       envelopeId: orUndefined(r.envelope_id),
       openingConfirmed: orUndefined(r.opening_confirmed),
+      joint: orUndefined(r.joint),
+      favorite: orUndefined(r.favorite),
     }),
   );
 

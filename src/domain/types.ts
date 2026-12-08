@@ -314,6 +314,10 @@ export interface BankAccount {
   envelopeId?: string;
   /** The user has entered (or dismissed) the opening balance; drives the reminder banner. */
   openingConfirmed?: boolean;
+  /** Joint account: left out of « Disponible sur les comptes courants » on the accounts screen. Absent = false. */
+  joint?: boolean;
+  /** Favourite account: listed in the « Favoris » tab of the accounts screen. Absent = false. */
+  favorite?: boolean;
 }
 
 /** Where a transfer goes: another bank account, or a savings/investment line. Absent = informative only. */

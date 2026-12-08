@@ -77,6 +77,22 @@ export function setBankAccountInBudget(d: BudgetData, id: string, inBudget: bool
   a.inBudget = inBudget;
 }
 
+/** Marks or unmarks an account as joint: it is then left out of the « Disponible sur les comptes courants » total. */
+export function setBankAccountJoint(d: BudgetData, id: string, joint: boolean) {
+  const a = find(d, id);
+  if (!a || isEnvelopeAccount(a)) return;
+  if (joint) a.joint = true;
+  else delete a.joint;
+}
+
+/** Marks or unmarks an account as favourite: it is then listed in the « Favoris » tab of the accounts screen. */
+export function setBankAccountFavorite(d: BudgetData, id: string, favorite: boolean) {
+  const a = find(d, id);
+  if (!a) return;
+  if (favorite) a.favorite = true;
+  else delete a.favorite;
+}
+
 /** Sets the opening balance and/or month. Entering a balance, even 0, confirms it (RG29). */
 export function setBankAccountOpening(d: BudgetData, id: string, patch: { balance?: number; month?: MonthKey }) {
   const a = find(d, id);

@@ -64,6 +64,8 @@ export interface OperationsFocus {
   movementLine?: string;
   /** With `movementLine`: the tab to open. Default « Transferts »; « ops » shows the expenses assigned to the line's account (the « Dépensé » of a savings line). */
   tab?: 'ops' | 'transferts';
+  /** Scrolls to and highlights one operation (id), e.g. when it is clicked in an account's movements. */
+  transactionId?: string;
   label: string;
 }
 
@@ -143,6 +145,7 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
   const [form, setForm] = useState<{ label: string; annotation: string; amount: string; type: TxType; target: string; accountId: string; payMode: PayMode; assignedAccountId: string; transferLineKey: string; date: string; source: string; categoryId: string }>({ label: '', annotation: '', amount: '', type: 'var', target: '', accountId: '', payMode: 'virtuel', assignedAccountId: '', transferLineKey: '', date: '', source: '', categoryId: '' });
   const [filter, setFilter] = useState<{ q: string; type: TxType | 'all'; accountId: string; categoryId: string; flaggedOnly: boolean; uncategorizedOnly: boolean; from: string; to: string; min: string; max: string; target: string; line: string; movementLine: string }>({ q: '', type: focus?.type ?? 'all', accountId: focus?.accountId ?? 'all', categoryId: focus?.categoryId ?? 'all', flaggedOnly: false, uncategorizedOnly: focus?.uncategorized ?? false, from: '', to: '', min: '', max: '', target: focus?.target ?? '', line: '', movementLine: focus?.movementLine ?? '' });
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const scrollTo = (el: HTMLDivElement | null) => el?.scrollIntoView({ block: 'center' });
   // Accounts of the filter list, sorted by theme (the sort is stable: the order inside a theme is unchanged).
   const accountFilterOptions = data.accounts.filter(a => a.id !== CASH_ACCOUNT_ID && (!a.archived || a.id === filter.accountId)).sort((a, b) => ACCOUNT_GROUPS.indexOf(accountGroupOf(a)) - ACCOUNT_GROUPS.indexOf(accountGroupOf(b)));
   // The list below the form is split in two tabs: the transactions and the transfers (account movements); the filters apply to both.
@@ -675,7 +678,7 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
           </div>
           {shown.map(t => (
             <Fragment key={t.id}>
-              <div className={`tx-grid tx-row${selected.has(t.id) ? ' is-selected' : ''}`}>
+              <div ref={focus?.transactionId === t.id ? scrollTo : undefined} className={`tx-grid tx-row${selected.has(t.id) ? ' is-selected' : ''}${focus?.transactionId === t.id ? ' is-focused' : ''}`}>
                 <input type="checkbox" aria-label={`Sélectionner ${t.label}`} checked={selected.has(t.id)} onChange={() => toggle(t.id)} />
                 <EntryDate entry={t} attachedWord="Rattachée" />
                 <EntryLabel entry={t} />

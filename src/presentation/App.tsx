@@ -313,7 +313,7 @@ export function App({ statementSource }: { statementSource: StatementSource }) {
         )}
         {screen === 'categories' && <CategoriesScreen month={month} onOpenOperations={f => openOperations('categories', f)} />}
         {screen === 'env' && <EnvelopesScreen month={month} />}
-        {screen === 'comptes' && <AccountsScreen month={month} />}
+        {screen === 'comptes' && <AccountsScreen month={month} onOpenOperations={(f, m) => openOperations('comptes', f, m)} />}
         {screen === 'prevAnn' && <PlanningScreen year={year} />}
         {screen === 'yearView' && <YearViewScreen year={year} onOpenOperations={(m, f) => openOperations('yearView', f, m)} />}
         {screen === 'template' && <TemplateScreen month={month} />}
