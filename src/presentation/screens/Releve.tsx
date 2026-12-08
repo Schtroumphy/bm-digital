@@ -232,7 +232,12 @@ function ReleveLine({ row: r, month, locked, today, flash, spark }: { row: Relev
             />
           )}
         </span>
-        <div className="rel">
+        <div className="rel" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 2 }}>
+          {canWrite && r.concerned && r.expected !== null && r.statement?.amount !== r.expected && (
+            <span className="btn-quiet" role="button" title={`Reprendre le solde réel attendu (${money(r.expected)})`} aria-label={`Copier le solde réel dans le relevé de ${r.account.name}`} onClick={() => save(r.expected, date)}>
+              <Icon name="copy" size={14} />
+            </span>
+          )}
           <EditableAmount
             id={`rel:${id}`}
             value={r.statement?.amount ?? null}
