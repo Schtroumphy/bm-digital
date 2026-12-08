@@ -24,19 +24,6 @@ import { useUi } from '../state/ui';
 const LOCKED_HINT = 'Le mois de départ de cette enveloppe est clos ou verrouillé : le départ n’est plus modifiable.';
 const HISTORY_COLUMNS = '1fr 90px 90px';
 
-/** Header total: what is allocated to all envelopes this month. */
-export function EnvelopesTotal({ month }: { month: MonthKey }) {
-  const { data } = useStore();
-  const alloc = monthAlloc(data, month);
-  const total = round2(data.envelopes.reduce((a, e) => a + (alloc[e.id] ?? 0), 0));
-  return (
-    <div className="header-total">
-      <span className="kpi-label">Total alloué</span>
-      <b>{money(total)}</b>
-    </div>
-  );
-}
-
 /** Header total of the Envelopes tab: the sum of every envelope's total (virtual + cash) this month. */
 export function EnvelopesBalanceTotal({ month }: { month: MonthKey }) {
   const { data, ledger } = useStore();

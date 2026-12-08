@@ -1,7 +1,7 @@
 import { CASH_ACCOUNT_ID, accountIdOf, isAccountTransfer, isSavingsBlock, envelopeAccountAt, isEnvelopeAccount, isLineInBudget, isTransactionOffBudget, mainAccount } from './bank';
 import { EXEC_MODES, effectiveDueDay, payerAccountId, realBalanceOn, realMonthBalance } from './checkoff';
 import { compareMonths, round2 } from './format';
-import { hasEnvelopesDebit, movementAccountName } from './internalTransfers';
+import { creditDateOf, hasEnvelopesDebit, isEnvelopesPool, movementAccountName } from './internalTransfers';
 import { cashWithdrawalSummary, envelopeCashPart } from './cash';
 import { lineEntriesNote, lineTransferredNet } from './lineActuals';
 import { isMonthLocked, monthLines } from './ledger';
@@ -294,6 +294,11 @@ export function accountComingUp(d: BudgetData, m: MonthKey, accountId: string, t
   const shown = new Set<string>();
   const sentTransfers = (d.accountMovements ?? []).filter(mv => mv.month === m && mv.fromAccountId === accountId).map((mv, order) => ({ mv, order })).sort((a, b) => a.mv.day - b.mv.day || a.order - b.order);
   for (const { mv } of sentTransfers) {
+    // The global transfer « vers enveloppes » stands for the allocations of the month: it is what left this account, shown as done (no line attached).
+    if (isEnvelopesPool(mv.toAccountId)) {
+      doneItems.push({ group: 'virement', item: { id: mv.id, kind: 'transfer', name: `Virement → ${movementAccountName(d, mv.toAccountId)}`, amount: mv.amount, budget: mv.amount, day: mv.day, late: false } });
+      continue;
+    }
     const linked = linkedLines(d, mv);
     if (linked.length === 0) continue;
     const lines = linked.map((l): TransferLine => {
@@ -344,4 +349,40 @@ export function lineTooltip(d: BudgetData, m: MonthKey, l: Line, today: string):
   if (mode) parts.push(`Mode d’exécution : ${mode.label}`);
   if (isLate(d, m, l, today)) parts.push('En retard');
   return parts.join('\n');
+}
+
+/** A transfer that credited an envelope's account in the month. */
+export interface EnvelopeTransfer {
+  id: string;
+  label: string;
+  /** `YYYY-MM-DD`, the day the envelope was credited. */
+  date: string;
+  amount: number;
+}
+
+/** What the transfers of the month sent to an envelope, against what was planned for its account (the allocation less its cash part). */
+export interface EnvelopeFunding {
+  transfers: EnvelopeTransfer[];
+  received: number;
+  planned: number;
+  /** planned − received (> 0) when the transfers do not cover the allocation, else 0. */
+  missing: number;
+  partial: boolean;
+}
+
+/**
+ * The transfers that credited an envelope in the month (individual credits from « Enveloppes », or transfers aimed at it), or null when there is none.
+ * Partial when they send less than the virtual allocation (RG « financée en partie » of the lines, applied to envelopes).
+ */
+export function envelopeFunding(d: BudgetData, m: MonthKey, envelopeId: string): EnvelopeFunding | null {
+  const e = d.envelopes.find(x => x.id === envelopeId);
+  const md = d.months[m];
+  if (!e || !md) return null;
+  const mine = (d.accountMovements ?? []).filter(mv => mv.month === m && (mv.toAccountId === e.accountId || transfersTargeting(d, m, { kind: 'env', id: e.id }).some(t => t.id === mv.id)));
+  if (mine.length === 0) return null;
+  const transfers = mine.map(mv => ({ id: mv.id, label: mv.label, date: creditDateOf(mv, d), amount: round2(mv.amount) })).sort((a, b) => a.date.localeCompare(b.date));
+  const received = round2(transfers.reduce((s, t) => s + t.amount, 0));
+  const planned = round2((md.alloc[e.id] ?? 0) - (md.cashPart?.[e.id] ?? 0));
+  const missing = Math.max(round2(planned - received), 0);
+  return { transfers, received, planned, missing, partial: missing > 0 };
 }

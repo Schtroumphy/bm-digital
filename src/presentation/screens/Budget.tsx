@@ -31,12 +31,11 @@ import { CashMonthBlock } from '../components/CashMonthBlock';
 import { accountIdOf, isAccountTransfer, isLineInBudget, isOnMainAccount } from '../../domain/bank';
 import { isoDate } from '../../domain/checkoff';
 import { budgetLockReason } from '../../domain/movementLines';
-import { leftLineKeys, lineTooltip, partiallyFundedLines, unfundedSpentLines } from '../../domain/comingUp';
+import { envelopeFunding, leftLineKeys, lineTooltip, partiallyFundedLines, unfundedSpentLines } from '../../domain/comingUp';
 import { blockTotals, budgetLines, envelopeAlerts, estimatedBalance, estimatedBalanceTotal, lineGap, lineRemaining, lineHistory, monthSummary } from '../../domain/budget';
 import { addMonths, money, monthLabel, parseAmount, parseMonth, percent, rawNumber, round2 } from '../../domain/format';
 import { isMonthLocked, isYearClosed, monthAlloc, monthLines } from '../../domain/ledger';
 import type { BlockKey, BudgetData, Line, MonthKey } from '../../domain/types';
-import { EnvelopesTotal } from './Envelopes';
 import { AccountTransfersCard } from './AccountTransfersCard';
 import { ComingUpCard } from './ComingUpCard';
 import { newId, useStore } from '../state/store';
@@ -263,7 +262,7 @@ export function BudgetScreen({ month, onOpenGoals, onOpenOperations }: { month: 
             <AccountTransfersCard month={month} today={today} />
           </div>
           <div className="budget-col">
-            <EnvelopesCompact month={month} locked={locked || !data.months[month]?.initialized} />
+            <EnvelopesCompact month={month} locked={locked || !data.months[month]?.initialized} onOpenOperations={onOpenOperations} />
             <ComingUpCard month={month} today={today} />
           </div>
         </div>
@@ -411,12 +410,13 @@ function BlockCard({ block, month, locked, today, strip, hideActual, reorder, le
           <span />
           <span className="sav-group is-in" style={{ gridColumn: hideActual ? 'span 1' : 'span 2' }}>↑ Virements</span>
           {!hideActual && <span className="sav-group is-out">↓ Dépenses</span>}
+          {hideActual && <span />}
         </div>
       )}
       <div className={`${gridClass} line-head`}>
         <span>{isSplit ? 'Compte' : 'Nom'}</span>
         <span className="num pad">{isSplit ? 'Prévu' : 'Budget'}</span>
-        {isSplit ? (!hideActual && <><span className="num pad">Viré</span><span className="num pad">Réel</span></>) : (
+        {isSplit ? (hideActual ? <span className="num">Solde estimé</span> : <><span className="num pad">Viré</span><span className="num pad">Réel</span></>) : (
           <>
             {!hideActual && <span className="num pad">Réel</span>}
             <span className="num">{block === 'var' ? 'Restant' : isSavings ? 'Solde estimé' : 'Écart'}</span>
@@ -555,6 +555,11 @@ function BlockCard({ block, month, locked, today, strip, hideActual, reorder, le
                 )}
                   </>
                 )}
+                {isSplit && hideActual && (
+                  <div className="num gap" style={{ color: est && est.value < 0 ? BAD : undefined }}>
+                    {est ? money(est.value) : '—'}
+                  </div>
+                )}
                 {annotating === l.key && (
                   <AnnotationAddModal
                     title={`Annotation — ${l.name} · ${monthLabel(month)}`}
@@ -630,7 +635,11 @@ function BlockCard({ block, month, locked, today, strip, hideActual, reorder, le
         </div>
         <div className="num pad">{money(totals.budget)}</div>
         {isSplit ? (
-          !hideActual && (
+          hideActual ? (
+            <div className="num" style={{ color: estimatedTotal < 0 ? BAD : undefined }} title="Somme des soldes estimés (un compte dédié commun n’est compté qu’une fois)">
+              {money(estimatedTotal)}
+            </div>
+          ) : (
             <>
               <div className="num pad">{money(transferredTotal)}</div>
               <div className="num pad" style={{ color: spentTotal < 0 ? BAD : undefined }}>{money(spentTotal)}</div>
@@ -788,7 +797,7 @@ function splitRefusalError(refusal: EnvelopeSplitRefusal, allocation: number, cu
   }
 }
 
-function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean }) {
+function EnvelopesCompact({ month, locked, onOpenOperations }: { month: MonthKey; locked: boolean; onOpenOperations: (f: OperationsFocus) => void }) {
   const { data, ledger, update } = useStore();
   const { editing, setEditing } = useUi();
   const [warned, setWarned] = useState(false);
@@ -818,7 +827,6 @@ function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean 
         </div>
         <div className="block-title">Enveloppes</div>
         <div style={{ flex: 1 }} />
-        <EnvelopesTotal month={month} />
         {alerts.length > 0 && (
           <div className="alert-pill">
             <Icon name="alert" size={12} stroke={2.8} />
@@ -868,6 +876,28 @@ function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean 
                   </>
                 );
               })()}
+              {(() => {
+                // Transfers that credited the envelope this month: click opens them, hover gives the detail (partial or not, amount, date).
+                const funding = envelopeFunding(data, month, e.id);
+                if (!funding) return null;
+                const day = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+                const detail = [
+                  funding.partial ? `Financée en partie : ${money(funding.received)} viré pour ${money(funding.planned)} prévus. Il manque ${money(funding.missing)}.` : `Financée : ${money(funding.received)} viré pour ${money(funding.planned)} prévus.`,
+                  ...funding.transfers.map(t => `${day(t.date)} · ${t.label} · ${money(t.amount)}`),
+                  'Cliquer pour voir les virements.',
+                ].join('\n');
+                return (
+                  <button
+                    type="button"
+                    className={`env-funding-badge${funding.partial ? ' is-partial' : ''}`}
+                    title={detail}
+                    aria-label={`Virements de l’enveloppe ${e.name}`}
+                    onClick={ev => { ev.stopPropagation(); onOpenOperations({ accountId: e.accountId, tab: 'transferts', label: e.name }); }}
+                  >
+                    {funding.partial ? `Viré en partie · manque ${money(funding.missing)}` : `✓ Viré ${money(funding.received)} · ${day(funding.transfers[funding.transfers.length - 1].date)}`}
+                  </button>
+                );
+              })()}
               {canEdit && editing === `ea:${e.id}` ? (
                 <AllocEditor
                   value={alloc[e.id] ?? 0}
@@ -907,6 +937,10 @@ function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean 
           <div className="env-tile-mode">
             <span className="env-tile-mode-label"><span aria-hidden>💵</span>Total espèces</span>
             <span className="env-tile-solde">{money(totalCash)}</span>
+          </div>
+          <div className="env-tile-mode">
+            <span className="env-tile-mode-label"><span aria-hidden>Σ</span>Total</span>
+            <span className="env-tile-solde">{money(round2(totalVirtual + totalCash))}</span>
           </div>
         </div>
       </div>

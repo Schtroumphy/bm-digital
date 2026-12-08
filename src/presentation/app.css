@@ -341,7 +341,7 @@ input, button { font-family: inherit; }
   border-radius: 12px; border: 1.5px dashed oklch(0.82 0.06 300); display: flex; flex-direction: column; justify-content: center;
   gap: 4px; padding: 8px 10px; min-height: 62px;
 }
-.env-total.is-row { grid-column: 1 / -1; flex-direction: row; justify-content: space-around; min-height: 32px; }
+.env-total, .env-total.is-row { grid-column: 1 / -1; flex-direction: row; justify-content: space-around; align-items: center; flex-wrap: wrap; min-height: 32px; }
 
 /* jour prévu et mode d'exécution (spec 0009) ; encart « À venir ce mois-ci » (spec 0043) */
 .check-meta { flex: none; font-size: 10.5px; font-weight: 600; color: rgba(32, 30, 29, 0.55); cursor: pointer; border-radius: 99px; padding: 1px 5px; white-space: nowrap; }
@@ -1505,7 +1505,8 @@ button.tab { border: 0; background: none; font: inherit; font-weight: 700; }
 .cat-row.is-manage .cat-name { width: 190px; }
 .cat-name { font-weight: 600; }
 .cat-count { color: rgba(32, 30, 29, 0.5); font-size: 12px; }
-.cat-add { display: flex; gap: 10px; margin-bottom: 10px; max-width: 460px; }
+.cat-add { display: flex; gap: 10px; margin-bottom: 10px; max-width: 760px; }
+.cat-add .cat-copy { margin-left: auto; white-space: nowrap; }
 .cat-error { color: oklch(0.54 0.18 25); font-size: 12px; }
 .bulk-category { display: flex; align-items: center; gap: 8px; }
 .bulk-category .su-select { width: 160px; }
@@ -1796,3 +1797,9 @@ button.tab { border: 0; background: none; font: inherit; font-weight: 700; }
 .reorder-item.is-flow > .sim-row { flex: 1; min-width: 0; }
 .sim-row[inert] .sim-input { cursor: grab; }
 .sim-add:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.tx-row.is-focused { outline: 2px solid var(--accent, #6b5cff); outline-offset: -2px; border-radius: 8px; }
+
+/* Virement reçu par une enveloppe (onglet Budget) */
+.env-funding-badge { align-self: flex-start; margin: 2px 0; padding: 0 6px; border: 0; border-radius: 99px; background: oklch(0.9 0.08 150); color: oklch(0.35 0.1 150); font: inherit; font-size: 10px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.env-funding-badge.is-partial { background: oklch(0.89 0.06 245); color: oklch(0.38 0.1 245); }
