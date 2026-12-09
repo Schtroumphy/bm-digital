@@ -7,6 +7,7 @@ import { useAuth } from './state/auth';
 import { newId, useStore } from './state/store';
 import { useUi } from './state/ui';
 import { AccountsActions, AccountsScreen } from './screens/Accounts';
+import { BilanScreen } from './screens/Bilan';
 import { BudgetScreen, BudgetActions } from './screens/Budget';
 import { CategoriesScreen } from './screens/Categories';
 import { ClosingScreen } from './screens/Closing';
@@ -23,7 +24,7 @@ import { TemplateScreen } from './screens/Template';
 import { useSetupDraft } from './state/setupDraft';
 import { newSimulation, type SimulationDraft } from '../domain/simulation';
 
-export type Screen = 'dashboard' | 'budget' | 'dep' | 'env' | 'comptes' | 'releve' | 'prevAnn' | 'yearView' | 'template' | 'setup' | 'close' | 'goals' | 'simulation' | 'categories';
+export type Screen = 'dashboard' | 'budget' | 'dep' | 'env' | 'comptes' | 'releve' | 'prevAnn' | 'yearView' | 'template' | 'setup' | 'close' | 'goals' | 'simulation' | 'categories' | 'bilan';
 
 type NavItem = { id: Screen | 'invest'; label: string; icon: IconName; hue: number; soon?: boolean };
 
@@ -44,6 +45,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: 'yearView', label: 'Annuel', icon: 'barChart', hue: 190 },
       { id: 'categories', label: 'Analyse', icon: 'lineChart', hue: 300 },
+      { id: 'bilan', label: 'Bilan', icon: 'note', hue: 60 },
       { id: 'prevAnn', label: 'Prévisionnel', icon: 'calendar', hue: 20 },
       { id: 'simulation', label: 'Simulation', icon: 'flask', hue: 170 },
     ],
@@ -79,6 +81,7 @@ const TITLES: Record<Screen, string> = {
   goals: 'Objectifs',
   simulation: 'Simulation',
   categories: 'Catégories',
+  bilan: 'Bilan annuel',
 };
 
 const MONTH_KEY = 'budget-perso:month';
@@ -238,7 +241,7 @@ export function App({ statementSource }: { statementSource: StatementSource }) {
                 <Icon name="chevronRight" />
               </button>
             </div>
-          ) : screen === 'setup' || screen === 'template' || screen === 'goals' || screen === 'simulation' ? null : (
+          ) : screen === 'setup' || screen === 'template' || screen === 'goals' || screen === 'simulation' || screen === 'bilan' ? null : (
             <div className="picker">
               <button className="picker-arrow" disabled={idx <= 0} onClick={() => setMonth(months[idx - 1])} aria-label="Mois précédent">
                 <Icon name="chevronLeft" />
@@ -328,6 +331,7 @@ export function App({ statementSource }: { statementSource: StatementSource }) {
           />
         )}
         {screen === 'goals' && <GoalsScreen />}
+        {screen === 'bilan' && <BilanScreen />}
         {screen === 'simulation' && simDraft && <SimulationScreen draft={simDraft} setDraft={setSimDraft} />}
         {screen === 'close' && <ClosingScreen year={year} />}
       </main>

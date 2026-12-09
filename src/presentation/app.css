@@ -1803,3 +1803,33 @@ button.tab { border: 0; background: none; font: inherit; font-weight: 700; }
 /* Virement reçu par une enveloppe (onglet Budget) */
 .env-funding-badge { align-self: flex-start; margin: 2px 0; padding: 0 6px; border: 0; border-radius: 99px; background: oklch(0.9 0.08 150); color: oklch(0.35 0.1 150); font: inherit; font-size: 10px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .env-funding-badge.is-partial { background: oklch(0.89 0.06 245); color: oklch(0.38 0.1 245); }
+
+/* Bilan annuel (spec 0058) */
+.bilan-bar { display: flex; align-items: center; gap: 12px; }
+.bilan-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.bilan-h { margin: 0; font-size: 14px; font-weight: 700; }
+.bilan-empty { padding: 40px 22px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.bilan-empty-title { font-size: 16px; font-weight: 700; }
+.bilan-wealth { display: grid; grid-template-columns: repeat(3, 1fr); }
+.bilan-card { padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; border-left: 1px solid var(--hairline); }
+.bilan-card:first-child { border-left: 0; }
+.bilan-big { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bilan-big.is-unknown { font-size: 16px; color: var(--muted); font-weight: 600; }
+.bilan-pct { font-size: 14px; font-weight: 600; }
+.bilan-table-wrap { overflow: hidden; }
+.bilan-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bilan-table th, .bilan-table td { padding: 7px 14px; text-align: left; border-top: 1px solid var(--hairline); }
+.bilan-table thead th { border-top: 0; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.bilan-table th.num, .bilan-table td.num { text-align: right; }
+.bilan-table tr.is-future td { color: rgba(32, 30, 29, 0.35); }
+.bilan-table tfoot th, .bilan-table tfoot td { font-weight: 700; }
+.bilan-split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.bilan-goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.bilan-goal { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.bilan-goal-name { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bilan-facts { padding: 6px 16px; }
+.bilan-facts dl { margin: 0; }
+.bilan-fact { display: flex; gap: 16px; padding: 8px 0; border-top: 1px solid var(--hairline); }
+.bilan-fact:first-child { border-top: 0; }
+.bilan-fact dt { flex: none; width: 170px; color: var(--muted); font-weight: 600; }
+.bilan-fact dd { margin: 0; min-width: 0; }

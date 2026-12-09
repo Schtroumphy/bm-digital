@@ -433,7 +433,7 @@ function savingsAccountsOf(d: BudgetData, ledger: Ledger, month: MonthKey): Dash
 }
 
 /** Savings + investments at the end of `ref` (sum of the line balances of the Ledger), over the lines of that month that count in the budget, plus the transfers between accounts, whose balances do not change (spec 0050, RG35). */
-function wealthAt(d: BudgetData, ledger: Ledger, ref: MonthKey): DashboardWealth {
+export function wealthAt(d: BudgetData, ledger: Ledger, ref: MonthKey): DashboardWealth {
   const inMonth = new Map(monthLines(d, ref).filter(l => isLineInBudget(d, l) || isAccountTransfer(d, l)).map(l => [l.key, l]));
   const sum = (block: 'epa' | 'inv') => round2(accounts(d).filter(a => a.block === block && inMonth.has(a.key)).reduce((t, a) => t + (ledger.accMonth(a.key, ref)?.balance ?? 0), 0));
   const savings = sum('epa');
