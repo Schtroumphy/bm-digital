@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { StatementSource } from '../application/ports';
+import type { AnalysisService, StatementSource } from '../application/ports';
 import { Icon, type IconName } from './components/Icon';
 import { currentMonthKey, monthLabel, parseMonth } from '../domain/format';
 import { isMonthClosed, isMonthLocked, isYearClosed } from '../domain/ledger';
@@ -100,7 +100,7 @@ const saveMonth = (m: string) => {
   }
 };
 
-export function App({ statementSource }: { statementSource: StatementSource }) {
+export function App({ statementSource, analysisService }: { statementSource: StatementSource; analysisService: AnalysisService }) {
   const { data, ledger, saveStatus, retrySave, clearedActuals, dismissClearedActuals, unconvertedStatements, dismissUnconvertedStatements } = useStore();
   const { user, signOut } = useAuth();
   const { setEditing, menu, closeMenu } = useUi();
@@ -121,6 +121,8 @@ export function App({ statementSource }: { statementSource: StatementSource }) {
   };
   const [year, setYear] = useState(() => parseMonth(currentMonthKey()).year);
   const [monthMenu, setMonthMenu] = useState(false);
+  // Suggestion of the Bilan opened on the Objectifs screen (spec 0058, RG16): kept here, in memory only, until dismissed or another tab is opened.
+  const [goalNote, setGoalNote] = useState<{ year: number; text: string } | null>(null);
 
   const idx = months.indexOf(month);
   // Simulation being edited (spec 0034, RG19): kept here so that changing tab does not lose it; never saved until « Enregistrer ».
@@ -136,9 +138,14 @@ export function App({ statementSource }: { statementSource: StatementSource }) {
     }
     // First visit: a new simulation started from the budget model (RG20).
     if (s === 'simulation' && simDraft === null) setSimDraft(newSimulation('model', data, () => newId('sr')));
+    setGoalNote(null);
     setScreen(s);
     setEditing(null);
     setMonthMenu(false);
+  };
+  const openGoalsWithNote = (noteYear: number, text: string) => {
+    go('goals');
+    setGoalNote({ year: noteYear, text });
   };
   const openOperations = (from: Screen, f: OperationsFocus, targetMonth?: string) => {
     const origin = { screen: from, month };
@@ -330,8 +337,8 @@ export function App({ statementSource }: { statementSource: StatementSource }) {
             }}
           />
         )}
-        {screen === 'goals' && <GoalsScreen />}
-        {screen === 'bilan' && <BilanScreen />}
+        {screen === 'goals' && <GoalsScreen initialYear={goalNote?.year} note={goalNote?.text} onDismissNote={() => setGoalNote(null)} />}
+        {screen === 'bilan' && <BilanScreen analysis={analysisService} onUseSuggestion={openGoalsWithNote} />}
         {screen === 'simulation' && simDraft && <SimulationScreen draft={simDraft} setDraft={setSimDraft} />}
         {screen === 'close' && <ClosingScreen year={year} />}
       </main>

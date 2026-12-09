@@ -1833,3 +1833,11 @@ button.tab { border: 0; background: none; font: inherit; font-weight: 700; }
 .bilan-fact:first-child { border-top: 0; }
 .bilan-fact dt { flex: none; width: 170px; color: var(--muted); font-weight: 600; }
 .bilan-fact dd { margin: 0; min-width: 0; }
+
+/* Bilan annuel, analyse IA (spec 0058, phase 2) */
+.bilan-analysis { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+.bilan-analysis-bar { display: flex; align-items: center; gap: 12px; }
+.bilan-analysis-text { white-space: pre-wrap; line-height: 1.5; max-width: 900px; }
+.bilan-subh { margin: 4px 0 0; font-size: 13px; font-weight: 700; }
+.bilan-suggestions { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.bilan-suggestions li > span { display: block; max-width: 900px; margin-bottom: 4px; }

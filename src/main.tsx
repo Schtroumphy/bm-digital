@@ -4,6 +4,7 @@ import './presentation/ds/organic.css';
 import './presentation/app.css';
 import { emptyData } from './domain/empty';
 import { createLinxoStatementSource } from './infrastructure/linxoStatement';
+import { createSupabaseAnalysis } from './infrastructure/supabaseAnalysis';
 import { createSupabaseAuth } from './infrastructure/supabaseAuth';
 import { createSupabaseClient } from './infrastructure/supabaseClient';
 import { createSupabaseRemote } from './infrastructure/supabaseRemote';
@@ -18,13 +19,14 @@ const client = createSupabaseClient();
 const auth = createSupabaseAuth(client);
 const repository = createSupabaseRepository(createSupabaseRemote(client));
 const statementSource = createLinxoStatementSource();
+const analysisService = createSupabaseAnalysis(client);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthGate auth={auth}>
       <StoreProvider repository={repository} initialData={emptyData}>
         <UiProvider>
-          <App statementSource={statementSource} />
+          <App statementSource={statementSource} analysisService={analysisService} />
         </UiProvider>
       </StoreProvider>
     </AuthGate>

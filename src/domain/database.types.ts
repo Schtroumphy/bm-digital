@@ -450,6 +450,54 @@ export type Database = {
         }
         Relationships: []
       }
+      yearly_analyses: {
+        Row: {
+          fingerprint: string
+          generated_at: string
+          model: string
+          suggestions: Json
+          text: string
+          user_id: string
+          year: number
+        }
+        Insert: {
+          fingerprint: string
+          generated_at?: string
+          model: string
+          suggestions: Json
+          text: string
+          user_id?: string
+          year: number
+        }
+        Update: {
+          fingerprint?: string
+          generated_at?: string
+          model?: string
+          suggestions?: Json
+          text?: string
+          user_id?: string
+          year?: number
+        }
+        Relationships: []
+      }
+      analysis_usage: {
+        Row: {
+          count: number
+          day: string
+          user_id: string
+        }
+        Insert: {
+          count?: number
+          day: string
+          user_id?: string
+        }
+        Update: {
+          count?: number
+          day?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       goals: {
         Row: {
           due: string | null
@@ -978,7 +1026,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      consume_generation: {
+        Args: { max_per_day: number }
+        Returns: boolean
+      }
     }
     Enums: {
       [_ in never]: never

@@ -16,17 +16,29 @@ const dueLabel = (iso: string) => `${+iso.slice(8, 10)} ${MONTH_SHORT[+iso.slice
 const KIND_LABEL: Record<GoalKind, string> = { amount: 'Montant sur comptes', rate: 'Taux d’épargne', cap: 'Plafond de dépenses', saved: 'Épargné dans l’année' };
 const KINDS: GoalKind[] = ['amount', 'rate', 'cap', 'saved'];
 
-export function GoalsScreen() {
+/** `initialYear` opens the screen on another year; `note` is a dismissible text from the Bilan (spec 0058, RG16): shown, never stored. */
+export function GoalsScreen({ initialYear, note, onDismissNote }: { initialYear?: number; note?: string | null; onDismissNote?: () => void }) {
   const { data, ledger } = useStore();
   const today = currentMonthKey();
   const years = goalYears(data, today);
-  const [year, setYear] = useState(currentYear(today));
+  const [year, setYear] = useState(() => Math.min(Math.max(initialYear ?? currentYear(today), years[0]), years[years.length - 1]));
   const [creating, setCreating] = useState(false);
   const editable = isGoalYearEditable(year, today);
   const goals = goalsOfYear(data, year);
   const hasPrevious = goalsOfYear(data, year - 1).length > 0;
   return (
     <>
+      {note && (
+        <div className="banner" role="note">
+          <div style={{ flex: 1 }}>
+            <div className="banner-title">Note du bilan</div>
+            <div className="banner-text">{note}</div>
+          </div>
+          <button type="button" className="btn-quiet" onClick={onDismissNote}>
+            Fermer
+          </button>
+        </div>
+      )}
       <div className="goals-bar">
         <div className="picker">
           <button className="picker-arrow" disabled={year <= years[0]} onClick={() => setYear(y => y - 1)} aria-label="Année précédente">
