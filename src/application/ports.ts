@@ -1,5 +1,5 @@
 import type { StatementReading } from '../domain/statement';
-import type { AnalysisPayload, YearAnalysis } from '../domain/yearAnalysis';
+import type { AnalysisContent, AnalysisPayload, YearAnalysis } from '../domain/yearAnalysis';
 import type { BudgetData } from '../domain/types';
 
 /**
@@ -51,24 +51,53 @@ export interface StatementSource {
   read(bytes: Uint8Array): StatementReading;
 }
 
-/** Why an analysis could not be read or generated (spec 0058, RG17). */
-export type AnalysisFailure = 'limit' | 'auth' | 'network' | 'ai' | 'storage';
+/** Why an analysis could not be read, generated or stored (spec 0058, RG17). */
+export type AnalysisFailure =
+  /** `VITE_OLLAMA_MODEL` is not defined: the analysis is not offered. */
+  | 'not-configured'
+  /** Ollama cannot be reached (not running, or the origin of the app is not allowed by `OLLAMA_ORIGINS`). */
+  | 'unreachable'
+  /** Ollama answers that the configured model is not downloaded. */
+  | 'model-missing'
+  /** Ollama failed in another way. */
+  | 'failed'
+  /** The answer does not have the expected shape (RG13). */
+  | 'invalid'
+  /** The stored analysis cannot be read. */
+  | 'cache-read'
+  /** The analysis cannot be written to the cache (RG14). */
+  | 'cache-write';
 
-/** Thrown by an `AnalysisService`; the code tells the screen which message to show. */
+/** Thrown by an `AnalysisGenerator` or an `AnalysisCache`; the code tells the screen which message to show. */
 export class AnalysisError extends Error {
-  constructor(readonly code: AnalysisFailure) {
+  /** `detail`: for `invalid`, what is wrong with the answer of the model (shown to the user, never the answer itself). */
+  constructor(readonly code: AnalysisFailure, readonly detail?: string) {
     super(code);
     this.name = 'AnalysisError';
   }
 }
 
 /**
- * The AI analysis of a year and its cache (spec 0058, RG10, RG14). The Supabase implementation calls an Edge Function that holds the API key;
- * the application never sees the key. Both methods reject with an `AnalysisError`.
+ * Writes the analysis of a year from its aggregated payload (spec 0058, RG9, RG10). The first implementation calls a local Ollama from the browser:
+ * the payload never leaves the machine. `generate` rejects with an `AnalysisError`.
  */
-export interface AnalysisService {
-  /** The stored analysis of a year, or `null`. Never calls the AI (RG14). */
+export interface AnalysisGenerator {
+  /** Name of the configured model; null when none is configured (the analysis is then not offered, RG10). */
+  readonly model: string | null;
+  /** One generation. On an answer that does not fit (RG21) it asks once more before rejecting with `invalid` (RG13). */
+  generate(payload: AnalysisPayload): Promise<AnalysisContent>;
+}
+
+/** The stored analysis of each year (RG14). Both methods reject with an `AnalysisError`. */
+export interface AnalysisCache {
+  /** The stored analysis of a year, or `null`. */
   load(year: number): Promise<YearAnalysis | null>;
-  /** Asks for a new analysis from the aggregated report; the service stores it (RG14) and returns it. One call = one generation (RG12). */
-  generate(year: number, payload: AnalysisPayload, fingerprint: string): Promise<YearAnalysis>;
+  /** Stores (or replaces) the analysis of its year. */
+  save(analysis: YearAnalysis): Promise<void>;
+}
+
+/** The two halves of the analysis, handed to the screens together. */
+export interface AnalysisServices {
+  generator: AnalysisGenerator;
+  cache: AnalysisCache;
 }

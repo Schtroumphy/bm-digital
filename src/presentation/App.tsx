@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AnalysisService, StatementSource } from '../application/ports';
+import type { AnalysisServices, StatementSource } from '../application/ports';
 import { Icon, type IconName } from './components/Icon';
 import { currentMonthKey, monthLabel, parseMonth } from '../domain/format';
 import { isMonthClosed, isMonthLocked, isYearClosed } from '../domain/ledger';
@@ -100,7 +100,7 @@ const saveMonth = (m: string) => {
   }
 };
 
-export function App({ statementSource, analysisService }: { statementSource: StatementSource; analysisService: AnalysisService }) {
+export function App({ statementSource, analysis }: { statementSource: StatementSource; analysis: AnalysisServices }) {
   const { data, ledger, saveStatus, retrySave, clearedActuals, dismissClearedActuals, unconvertedStatements, dismissUnconvertedStatements } = useStore();
   const { user, signOut } = useAuth();
   const { setEditing, menu, closeMenu } = useUi();
@@ -338,7 +338,7 @@ export function App({ statementSource, analysisService }: { statementSource: Sta
           />
         )}
         {screen === 'goals' && <GoalsScreen initialYear={goalNote?.year} note={goalNote?.text} onDismissNote={() => setGoalNote(null)} />}
-        {screen === 'bilan' && <BilanScreen analysis={analysisService} onUseSuggestion={openGoalsWithNote} />}
+        {screen === 'bilan' && <BilanScreen analysis={analysis} onUseSuggestion={openGoalsWithNote} />}
         {screen === 'simulation' && simDraft && <SimulationScreen draft={simDraft} setDraft={setSimDraft} />}
         {screen === 'close' && <ClosingScreen year={year} />}
       </main>

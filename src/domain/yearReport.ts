@@ -68,6 +68,11 @@ export interface ReportWealth {
   endDate: string | null;
   /** Null when the start or the end is unknown: « non disponible », never 0 (RG3). `pct` is null when the start is not above 0. */
   change: { amount: number; pct: number | null } | null;
+  /**
+   * Wealth over the year, oldest first (RG22): 1 January when known, then the end of every month that has figures (the current month at today's date).
+   * Same `wealthAt` as `start` and `end`, so the curve and the three figures always agree.
+   */
+  points: { date: string; amount: number }[];
 }
 
 export interface ReportCategoryRow {
@@ -132,6 +137,8 @@ export interface YearReport {
   hasData: boolean;
   /** Current (or future) year: figures are partial (RG2). */
   provisional: boolean;
+  /** The previous calendar year has data (an entry or a budget): the analysis is told there is none to compare with (spec 0058, RG19). */
+  previousYearAvailable: boolean;
   months: ReportMonth[];
   /** Null when no month has figures. */
   totals: ReportTotals | null;
@@ -185,7 +192,12 @@ export function yearReport(d: BudgetData, ledger: Ledger, year: number, today: s
   const end = lastKnown ? wealthAt(d, ledger, lastKnown).total : null;
   const provisional = year >= +todayMonth.slice(0, 4);
   const change = start === null || end === null ? null : { amount: round2(end - start), pct: start > 0 ? ((end - start) / start) * 100 : null };
-  const wealth: ReportWealth = { startMonth, start, end, endDate: lastKnown ? (lastKnown === todayMonth ? today : lastDayOf(lastKnown)) : null, change };
+  const dateOf = (m: MonthKey) => (m === todayMonth ? today : lastDayOf(m));
+  const points = [
+    ...(start === null ? [] : [{ date: `${year}-01-01`, amount: start }]),
+    ...knownKeys.map(k => ({ date: dateOf(k), amount: wealthAt(d, ledger, k).total })),
+  ];
+  const wealth: ReportWealth = { startMonth, start, end, endDate: lastKnown ? dateOf(lastKnown) : null, change, points };
 
   // Categories: real from the same breakdown as the « Analyse » tab, budget from the category budgets (spec 0054), both over the months with figures.
   const breakdowns = knownKeys.map(k => ({ month: k, b: categoryBreakdown(d, k) }));
@@ -223,7 +235,8 @@ export function yearReport(d: BudgetData, ledger: Ledger, year: number, today: s
   });
 
   const highlights = highlightsOf(d, ledger, year, months, categories, envPerMonth);
-  return { year, hasData: reportYears(d).includes(year), provisional, months, totals, averages, wealth, topCategories, envelopes, goals, highlights };
+  const years = reportYears(d);
+  return { year, hasData: years.includes(year), provisional, previousYearAvailable: years.includes(year - 1), months, totals, averages, wealth, topCategories, envelopes, goals, highlights };
 }
 
 function highlightsOf(

@@ -2,8 +2,8 @@ import type { Database } from '../domain/database.types';
 
 type Tables = Database['public']['Tables'];
 
-/** Tables of the budget aggregate. `yearly_analyses` and `analysis_usage` (spec 0058) are not part of it: `supabaseAnalysis.ts` reads and the Edge Function writes them. */
-export type TableName = Exclude<keyof Tables, 'yearly_analyses' | 'analysis_usage'>;
+/** Tables of the budget aggregate. `yearly_analyses` (spec 0058) is not part of it: `supabaseAnalysisCache.ts` reads and writes it on its own. */
+export type TableName = Exclude<keyof Tables, 'yearly_analyses'>;
 /** A row as the app writes it: `user_id` is filled in by the database (`auth.uid()`). */
 export type InsertRow<T extends TableName> = Tables[T]['Insert'];
 /** A row as the database returns it. */

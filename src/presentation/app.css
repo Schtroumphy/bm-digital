@@ -1837,7 +1837,40 @@ button.tab { border: 0; background: none; font: inherit; font-weight: 700; }
 /* Bilan annuel, analyse IA (spec 0058, phase 2) */
 .bilan-analysis { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
 .bilan-analysis-bar { display: flex; align-items: center; gap: 12px; }
-.bilan-analysis-text { white-space: pre-wrap; line-height: 1.5; max-width: 900px; }
 .bilan-subh { margin: 4px 0 0; font-size: 13px; font-weight: 700; }
-.bilan-suggestions { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
-.bilan-suggestions li > span { display: block; max-width: 900px; margin-bottom: 4px; }
+
+/* Bilan annuel : graphiques et animation « en cours » (spec 0058, RG12, RG22 à RG24) */
+.bilan-chart-panel { padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; }
+.bilan-chart { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bilan-chart-svg { width: 100%; max-width: 900px; height: auto; display: block; }
+.bilan-grid { stroke: var(--hairline); stroke-width: 1; }
+.bilan-axis { fill: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.bilan-label { fill: var(--ink); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bilan-line { stroke: oklch(0.5 0.13 190); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.bilan-dot { fill: #fff; stroke: oklch(0.5 0.13 190); stroke-width: 2; }
+.bilan-dot.is-end { fill: oklch(0.5 0.13 190); }
+.bilan-chart-note { font-size: 12px; }
+.bilan-cell circle { stroke-width: 2; }
+.bilan-cell.is-over circle { fill: oklch(0.54 0.18 25); stroke: oklch(0.54 0.18 25); }
+.bilan-cell.is-within circle { fill: #fff; stroke: oklch(0.5 0.12 150); }
+.bilan-cell.is-none circle { fill: none; stroke: var(--neutral-fill); stroke-dasharray: 4 3; }
+.bilan-cell-symbol { font-size: 18px; font-weight: 800; }
+.bilan-cell.is-over .bilan-cell-symbol { fill: #fff; }
+.bilan-cell.is-within .bilan-cell-symbol { fill: oklch(0.5 0.12 150); }
+.bilan-cell.is-none .bilan-cell-symbol { fill: var(--muted); }
+.bilan-marker { fill: var(--ink); font-size: 13px; font-weight: 700; }
+.bilan-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
+.bilan-legend b { color: var(--ink); }
+.bilan-chart-table summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.bilan-chart-table .bilan-table { max-width: 420px; margin-top: 6px; }
+.bilan-analysis-block { display: flex; flex-direction: column; gap: 4px; }
+.bilan-bullets { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; max-width: 900px; }
+.bilan-bullets li > span { display: block; margin-bottom: 4px; }
+.bilan-busy { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; }
+.bilan-dots { display: inline-flex; gap: 4px; }
+.bilan-dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: bilan-pulse 1.2s ease-in-out infinite; }
+.bilan-dots i:nth-child(2) { animation-delay: 0.2s; }
+.bilan-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes bilan-pulse { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+/* Mouvement réduit : pas d'animation, trois points fixes ; le libellé « Génération en cours » reste lu. */
+@media (prefers-reduced-motion: reduce) { .bilan-dots i { animation: none; opacity: 0.7; } }

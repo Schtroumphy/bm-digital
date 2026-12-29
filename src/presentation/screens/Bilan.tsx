@@ -1,11 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { AnalysisService } from '../../application/ports';
+import type { AnalysisServices } from '../../application/ports';
 import { generateAnalysis, loadAnalysis } from '../../application/yearAnalysis';
 import { isoDate } from '../../domain/checkoff';
 import { goalYears } from '../../domain/goals';
 import { analysisPayload, analysisStatus, fingerprintOf, type YearAnalysis } from '../../domain/yearAnalysis';
 import { MONTH_NAMES, MONTH_SHORT, money, percent } from '../../domain/format';
 import { defaultReportYear, reportYears, yearReport, type ReportDrift, type YearReport } from '../../domain/yearReport';
+import { overrunCalendar, wealthChart } from '../../domain/reportCharts';
+import { OverrunCalendarView, WealthChartView } from '../components/BilanCharts';
+import { AnalysisPanel } from '../components/AnalysisPanel';
 import { Icon } from '../components/Icon';
 import { BAD, GOOD } from '../components/tone';
 import { useStore } from '../state/store';
@@ -22,7 +25,7 @@ const gapColor = (gap: number | null) => (gap === null || gap === 0 ? undefined 
 const balanceColor = (n: number | null) => (n === null || n === 0 ? undefined : n > 0 ? GOOD : BAD);
 
 /** Bilan annuel (spec 0058): read-only summary of a year. Everything shown comes from `yearReport`; the screen computes nothing. */
-export function BilanScreen({ analysis, onUseSuggestion }: { analysis: AnalysisService; onUseSuggestion: (year: number, text: string) => void }) {
+export function BilanScreen({ analysis, onUseSuggestion }: { analysis: AnalysisServices; onUseSuggestion: (year: number, text: string) => void }) {
   const { data, ledger } = useStore();
   const today = isoDate();
   const years = reportYears(data);
@@ -72,7 +75,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Report({ report, analysis, onUseSuggestion }: { report: YearReport; analysis: AnalysisService; onUseSuggestion: (year: number, text: string) => void }) {
+function Report({ report, analysis, onUseSuggestion }: { report: YearReport; analysis: AnalysisServices; onUseSuggestion: (year: number, text: string) => void }) {
   const { data } = useStore();
   // The goals screen only offers up to next year (spec 0032, RG9): beyond that there is nothing to prepare.
   const canPrepare = goalYears(data, isoDate().slice(0, 7)).includes(report.year + 1);
@@ -86,7 +89,7 @@ function Report({ report, analysis, onUseSuggestion }: { report: YearReport; ana
       </div>
       <GoalsSection report={report} />
       <HighlightsSection report={report} />
-      <AnalysisSection key={report.year} report={report} service={analysis} onUse={canPrepare ? text => onUseSuggestion(report.year + 1, text) : null} />
+      <AnalysisSection key={report.year} report={report} services={analysis} onUse={canPrepare ? text => onUseSuggestion(report.year + 1, text) : null} />
     </>
   );
 }
@@ -117,6 +120,10 @@ function WealthSection({ report }: { report: YearReport }) {
             </div>
           )}
         </div>
+      </div>
+      <div className="panel bilan-chart-panel">
+        <h3 className="bilan-subh">Évolution du patrimoine</h3>
+        <WealthChartView chart={wealthChart(report)} />
       </div>
     </Section>
   );
@@ -168,6 +175,10 @@ function MonthsSection({ report }: { report: YearReport }) {
             </tfoot>
           )}
         </table>
+      </div>
+      <div className="panel bilan-chart-panel">
+        <h3 className="bilan-subh">Calendrier des dépassements</h3>
+        <OverrunCalendarView calendar={overrunCalendar(report)} />
       </div>
     </Section>
   );
@@ -297,18 +308,20 @@ function HighlightsSection({ report }: { report: YearReport }) {
 }
 
 /**
- * Analyse IA (spec 0058, phase 2). The stored analysis is read from the cache when the section opens (RG14); a generation only happens on a click (RG12).
- * An error never removes what is already shown (RG17).
+ * Analyse (spec 0058, phase 2). The stored analysis is read from the cache when the section opens, with no call to the model (RG14); a generation
+ * only happens on a click (RG12). An error never removes what is already shown (RG17).
  */
-function AnalysisSection({ report, service, onUse }: { report: YearReport; service: AnalysisService; onUse: ((text: string) => void) | null }) {
+function AnalysisSection({ report, services, onUse }: { report: YearReport; services: AnalysisServices; onUse: ((text: string) => void) | null }) {
+  const { generator, cache } = services;
   const [stored, setStored] = useState<YearAnalysis | null>(null);
   const [reading, setReading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    loadAnalysis(service, report.year).then(r => {
+    loadAnalysis(cache, report.year).then(r => {
       if (cancelled) return;
       if (r.ok) setStored(r.analysis);
       else setError(r.message);
@@ -317,54 +330,35 @@ function AnalysisSection({ report, service, onUse }: { report: YearReport; servi
     return () => {
       cancelled = true;
     };
-  }, [service, report.year]);
+  }, [cache, report.year]);
 
   const status = analysisStatus(stored, fingerprintOf(analysisPayload(report)));
   const generate = async () => {
     setGenerating(true);
     setError(null);
-    const r = await generateAnalysis(service, report);
-    if (r.ok) setStored(r.analysis);
-    else setError(r.message);
+    setWarning(null);
+    const r = await generateAnalysis(generator, cache, report);
+    if (r.ok) {
+      setStored(r.analysis);
+      setWarning(r.warning);
+    } else setError(r.message);
     setGenerating(false);
   };
 
   return (
     <Section title="Analyse">
-      <div className="panel bilan-analysis">
-        <div className="bilan-analysis-bar">
-          <button type="button" className="btn-dark" disabled={generating || reading} onClick={() => void generate()}>
-            {generating ? 'Génération en cours…' : stored ? 'Régénérer' : 'Générer l’analyse'}
-          </button>
-          {status === 'obsolete' && <span className="state-chip is-warn">Analyse obsolète</span>}
-          {status === 'obsolete' && <span className="muted">Les chiffres ont changé depuis la génération : régénérez pour la mettre à jour.</span>}
-        </div>
-        {error && (
-          <div className="banner is-error" role="alert">
-            <div className="banner-text">{error}</div>
-          </div>
-        )}
-        {stored ? (
-          <>
-            <div className="bilan-analysis-text">{stored.text}</div>
-            <h3 className="bilan-subh">Pistes pour {report.year + 1}</h3>
-            <ol className="bilan-suggestions">
-              {stored.suggestions.map((s, i) => (
-                <li key={i}>
-                  <span>{s}</span>
-                  {onUse && (
-                    <button type="button" className="btn-outline" onClick={() => onUse(s)}>
-                      Utiliser dans la préparation de {report.year + 1}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ol>
-          </>
-        ) : (
-          !reading && !error && <div className="muted">Aucune analyse pour {report.year}. Le bilan agrégé (sans libellé bancaire ni nom de compte) est envoyé à l’IA.</div>
-        )}
-      </div>
+      <AnalysisPanel
+        model={generator.model}
+        year={report.year}
+        stored={stored}
+        status={status}
+        reading={reading}
+        generating={generating}
+        error={error}
+        warning={warning}
+        onGenerate={() => void generate()}
+        onUse={onUse}
+      />
     </Section>
   );
 }

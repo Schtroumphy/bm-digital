@@ -455,8 +455,8 @@ export type Database = {
           fingerprint: string
           generated_at: string
           model: string
+          sections: Json
           suggestions: Json
-          text: string
           user_id: string
           year: number
         }
@@ -464,8 +464,8 @@ export type Database = {
           fingerprint: string
           generated_at?: string
           model: string
+          sections: Json
           suggestions: Json
-          text: string
           user_id?: string
           year: number
         }
@@ -473,28 +473,10 @@ export type Database = {
           fingerprint?: string
           generated_at?: string
           model?: string
+          sections?: Json
           suggestions?: Json
-          text?: string
           user_id?: string
           year?: number
-        }
-        Relationships: []
-      }
-      analysis_usage: {
-        Row: {
-          count: number
-          day: string
-          user_id: string
-        }
-        Insert: {
-          count?: number
-          day: string
-          user_id?: string
-        }
-        Update: {
-          count?: number
-          day?: string
-          user_id?: string
         }
         Relationships: []
       }
@@ -1026,10 +1008,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      consume_generation: {
-        Args: { max_per_day: number }
-        Returns: boolean
-      }
+      [_ in never]: never
     }
     Enums: {
       [_ in never]: never
