@@ -1,6 +1,6 @@
 # 0045 — Edge Functions Supabase pour les appels à des API tierces
 
-- Statut : acceptée
+- Statut : remplacée par 0046
 - Date : 2026-12-09
 - Spec liée : [0058-bilan-annuel](../specs/0058-bilan-annuel.md)
 
