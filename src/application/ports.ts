@@ -1,4 +1,4 @@
-import type { StatementReading } from '../domain/statement';
+import type { StatementFormat, StatementReading } from '../domain/statement';
 import type { AnalysisContent, AnalysisPayload, YearAnalysis } from '../domain/yearAnalysis';
 import type { BudgetData } from '../domain/types';
 
@@ -43,12 +43,15 @@ export interface AuthService {
 }
 
 /**
- * Where the lines to import come from (spec 0013). The CSV file of the bank is the first implementation;
+ * Where the lines to import come from (spec 0013). The CSV exports of the banks are the first implementation (spec 0059);
  * an automatic bank connection would be another. It never touches the budget: it only reads.
  */
 export interface StatementSource {
-  /** Reads the bytes of a file. Never throws for a bad file: the problem is in `fileError` or `errors`. */
-  read(bytes: Uint8Array): StatementReading;
+  /**
+   * Reads the bytes of a file. The format is recognised from its header unless it is given (the user's correction, spec 0059, RG2).
+   * Never throws for a bad file: the problem is in `fileError` or `errors`.
+   */
+  read(bytes: Uint8Array, format?: StatementFormat): StatementReading;
 }
 
 /** Why an analysis could not be read, generated or stored (spec 0058, RG17). */

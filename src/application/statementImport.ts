@@ -2,7 +2,7 @@ import { accountIdOf, canAssignTo, envelopeEntryAccount, fixedTransactionAccount
 import { CASH_ID, ENVELOPES_ID, canLinkFaces, findCompletable, isEnvelopesPool, pairFaces, tracesOf, type Face } from '../domain/internalTransfers';
 import { compareMonths, round2 } from '../domain/format';
 import { isMonthLocked } from '../domain/ledger';
-import { accountPairKey, fingerprintOf, fullLabelOf, isTransferReceived, normalizeLabel, suggestedPattern, type StatementError, type StatementReading, type StatementRow } from '../domain/statement';
+import { accountPairKey, fingerprintOf, fullLabelOf, isBankFingerprint, isBankRow, isTransferReceived, normalizeLabel, suggestedPattern, type StatementError, type StatementReading, type StatementRow } from '../domain/statement';
 import type { AccountMovement, BankAccount, BudgetData, ImportNature, ImportRule, ImportTarget, ImportTrace, MonthKey, MovementTarget, Transaction } from '../domain/types';
 import { balanceDateWarning } from '../domain/balanceRange';
 import { monthOfDate } from '../domain/periods';
@@ -39,7 +39,9 @@ const NATURE_KEYWORDS: { pattern: RegExp; nature: LineNature }[] = [
 ];
 const natureByKeyword = (row: StatementRow): LineNature | null => {
   const text = normalizeLabel(fullLabelOf(row));
-  return NATURE_KEYWORDS.find(k => k.pattern.test(text))?.nature ?? null;
+  const found = NATURE_KEYWORDS.find(k => k.pattern.test(text))?.nature ?? null;
+  // BoursoBank writes its transfers « VIR … » in the raw text (spec 0059, RG26).
+  return found ?? (row.format === 'boursobank' && row.direction === 'debit' && /^vir\b/.test(normalizeLabel(row.notes)) ? 'a_qualifier' : null);
 };
 
 export interface PreviewLine {
@@ -55,6 +57,11 @@ export interface PreviewLine {
   rank: number;
   /** (account, fingerprint, rank) already imported: the line is « déjà importée » and locked (RG22, RG82, RG83). */
   duplicate: boolean;
+  /**
+   * The operation is already in the application through another text: another import, another format, or another file of the batch
+   * (spec 0059, RG31 to RG34). « Doublon »: unchecked, but it can still be checked. Never true with `duplicate`.
+   */
+  existing: boolean;
   /** A hand-typed transaction has the same account, amount and day (RG23). */
   similarManual: boolean;
   /** An imported line of the same account, day and amount but another fingerprint; « probable » when the category is the same too (RG37). */
@@ -328,6 +335,86 @@ function resolveAccount(d: BudgetData, choices: PairChoices, name: string, conne
   return linkedAccountOf(d, name, connection);
 }
 
+/** An import trace already stored, with what is needed to recognise the same operation under another text. */
+interface StoredTrace {
+  trace: ImportTrace;
+  amount: number;
+  credit: boolean;
+  category?: string;
+  /** Text already imported: the stored label and the normalized text of the fingerprint. */
+  text: string;
+}
+
+function storedTraces(d: BudgetData): StoredTrace[] {
+  const textOf = (label: string, fingerprint: string) => normalizeLabel(`${label} ${fingerprint.split('|').slice(2).join('|')}`);
+  return [
+    ...d.transactions.filter(t => t.importAccountId && t.fingerprint).map(t => ({ trace: { importAccountId: t.importAccountId!, fingerprint: t.fingerprint!, rank: t.rank ?? 0, bankDate: bankDateOf(t, d) }, amount: t.amount, credit: isCreditType(t.type), category: t.category, text: textOf(t.label, t.fingerprint!) })),
+    ...(d.accountMovements ?? []).flatMap(mv => tracesOf(mv, d).map(trace => ({ trace, amount: mv.amount, credit: trace === mv.creditTrace, category: mv.category, text: textOf(mv.label, trace.fingerprint) }))),
+  ];
+}
+
+/** An operation that can make one line a « Doublon »: same account, date, sense and amount (spec 0059, RG31), never the label. */
+interface Operation {
+  key: string;
+  /** Text to look for the merchant or the purchase date in (RG32). */
+  text: string;
+  purchaseDate?: string;
+}
+
+/**
+ * Gives each operation to at most one of the lines that share its key (RG32): first to the lines whose merchant is in its text, then
+ * those whose purchase date is, then the first of the file. `taken` is filled with the positions of the operations used.
+ */
+function assignOperations(lines: PreviewLine[], operations: Operation[], taken: Set<number>): Map<string, number> {
+  const candidates: { line: PreviewLine; order: number; op: number; score: number }[] = [];
+  lines.forEach((line, order) => {
+    const key = dayKey(line.accountId!, line.row.date, line.row.amount, isIncome(line));
+    const merchant = normalizeLabel(line.row.label);
+    operations.forEach((o, op) => {
+      if (taken.has(op) || o.key !== key) return;
+      const day = line.row.purchaseDate ?? o.purchaseDate;
+      candidates.push({ line, order, op, score: (merchant && o.text.includes(merchant) ? 2 : 0) + (day && o.text.includes(day) ? 1 : 0) });
+    });
+  });
+  candidates.sort((a, b) => b.score - a.score || a.order - b.order || a.op - b.op);
+  const assigned = new Map<string, number>();
+  for (const c of candidates) {
+    if (assigned.has(c.line.id) || taken.has(c.op)) continue;
+    assigned.set(c.line.id, c.op);
+    taken.add(c.op);
+  }
+  return assigned;
+}
+
+/**
+ * Ids of the lines that are a « Doublon » (spec 0059, RG31 to RG34). The exact matches (« Déjà importée ») are served first. A stored
+ * operation designates at most one line of the bank statements and at most one line of a Linxo export.
+ * A statement line is compared with everything already imported. A Linxo line is compared with what was imported from a statement and
+ * with the statement lines of the batch: with no statement anywhere, nothing changes for Linxo.
+ */
+function findExisting(lines: PreviewLine[], stored: StoredTrace[]): Set<string> {
+  const matched = lines.filter(l => l.accountId !== null);
+  const statement = matched.filter(l => isBankRow(l.row));
+  const linxo = matched.filter(l => !isBankRow(l.row));
+  const operations: Operation[] = stored.map(x => ({ key: dayKey(x.trace.importAccountId, x.trace.bankDate, x.amount, x.credit), text: x.text }));
+  const exact = new Map(stored.map((x, i) => [importKey(x.trace.importAccountId, x.trace.fingerprint, x.trace.rank), i]));
+  const exactOf = (l: PreviewLine) => (l.duplicate ? exact.get(importKey(l.accountId!, l.fingerprint, l.rank)) : undefined);
+
+  const takenByStatement = new Set<number>(statement.flatMap(l => exactOf(l) ?? []));
+  const takenByLinxo = new Set<number>(linxo.flatMap(l => exactOf(l) ?? []));
+  const statementMatches = assignOperations(statement.filter(l => !l.duplicate), operations, takenByStatement);
+
+  // What a Linxo line can double: the operations stored from a statement, then the statement lines of the batch not already counted.
+  const forLinxo: Operation[] = operations.filter((_, i) => isBankFingerprint(stored[i].trace.fingerprint) && !takenByLinxo.has(i));
+  for (const l of statement) {
+    const known = exactOf(l) ?? statementMatches.get(l.id);
+    if (known !== undefined && (isBankFingerprint(stored[known].trace.fingerprint) || takenByLinxo.has(known))) continue;
+    forLinxo.push({ key: dayKey(l.accountId!, l.row.date, l.row.amount, isIncome(l)), text: normalizeLabel(fullLabelOf(l.row)), purchaseDate: l.row.purchaseDate });
+  }
+  const linxoMatches = assignOperations(linxo.filter(l => !l.duplicate), forLinxo, new Set());
+  return new Set([...statementMatches.keys(), ...linxoMatches.keys()]);
+}
+
 /**
  * Lines to review from a read statement. Writes nothing (RG25). `choices` are the matches picked in the preview so far;
  * `previous` are the lines of the preview being redone, whose corrections are kept when the line is unchanged.
@@ -336,10 +423,7 @@ export function prepareImport(d: BudgetData, reading: StatementReading, choices:
   const known = new Set<string>();
   const byDay = new Map<string, { fingerprint: string; category?: string }[]>();
   // Every import trace already stored is a key that can serve once: a transaction has one, a transfer up to two (debit face, credit face; spec 0016, RG16).
-  const stored: { trace: ImportTrace; amount: number; credit: boolean; category?: string }[] = [
-    ...d.transactions.filter(t => t.importAccountId && t.fingerprint).map(t => ({ trace: { importAccountId: t.importAccountId!, fingerprint: t.fingerprint!, rank: t.rank ?? 0, bankDate: bankDateOf(t, d) }, amount: t.amount, credit: isCreditType(t.type), category: t.category })),
-    ...(d.accountMovements ?? []).flatMap(mv => tracesOf(mv, d).map(trace => ({ trace, amount: mv.amount, credit: trace === mv.creditTrace, category: mv.category }))),
-  ];
+  const stored = storedTraces(d);
   for (const x of stored) {
     if (x.trace.rank) known.add(importKey(x.trace.importAccountId, x.trace.fingerprint, x.trace.rank));
     const k = dayKey(x.trace.importAccountId, x.trace.bankDate, x.amount, x.credit);
@@ -372,18 +456,18 @@ export function prepareImport(d: BudgetData, reading: StatementReading, choices:
     seen.set(rankKey, rank);
     // The proposed month is the one whose period contains the date (spec 0039, RG21); before the start of the budget, the calendar month of the date.
     const month = monthOfDate(d, row.date) ?? row.date.slice(0, 7);
-    const base = { id: String(index), row, pairKey, accountId, fingerprint, rank, month, remember: null, suggestedPattern: suggestedPattern(row), newLineName: '' };
+    const base = { id: row.id ?? String(index), row, pairKey, accountId, fingerprint, rank, month, remember: null, suggestedPattern: suggestedPattern(row), newLineName: '' };
     const credit = row.direction === 'credit';
 
     if (accountId === null) {
-      lines.push({ ...base, duplicate: false, similarManual: false, similarImported: null, transferHint: false, receivedHint: credit && isTransferReceived(row), nature: credit ? 'revenu' : 'depense', target: null, checked: false });
+      lines.push({ ...base, duplicate: false, existing: false, similarManual: false, similarImported: null, transferHint: false, receivedHint: credit && isTransferReceived(row), nature: credit ? 'revenu' : 'depense', target: null, checked: false });
       return;
     }
     const { nature, target, categoryId } = proposal(d, accountId, row, month);
     const duplicate = known.has(importKey(accountId, fingerprint, rank));
     const near = (byDay.get(dayKey(accountId, row.date, row.amount, credit)) ?? []).filter(x => x.fingerprint !== fingerprint);
     const fresh: PreviewLine = {
-      ...base, duplicate, nature, target, ...(categoryId !== undefined ? { categoryId } : {}),
+      ...base, duplicate, existing: false, nature, target, ...(categoryId !== undefined ? { categoryId } : {}),
       similarManual: manual.has(dayKey(accountId, row.date, row.amount, credit)),
       similarImported: near.length === 0 ? null : row.category !== '' && near.some(x => x.category === row.category) ? 'probable' : 'semblable',
       transferHint: nature === 'a_qualifier',
@@ -391,17 +475,26 @@ export function prepareImport(d: BudgetData, reading: StatementReading, choices:
       // An entry is checked only once it has a revenue line (spec 0015, RG18); a received transfer never is.
       checked: credit ? !duplicate && (nature === 'revenu' || nature === 'recu') && target !== null : !duplicate && nature !== 'a_qualifier',
     };
-    const old = before.get(fresh.id);
-    // The corrections already made on an unchanged line (same account, same rank) are kept.
-    // A locked line stays unchecked whatever the old state was (RG83).
-    if (old && old.accountId === accountId && old.rank === rank) {
-      // Only a line the user touched (or already linked/unlinked) is protected from the automatic pairing; an untouched one may now find its other half.
-      if (old.link !== undefined || old.nature !== fresh.nature || old.checked !== fresh.checked || JSON.stringify(old.target) !== JSON.stringify(fresh.target)) carried.add(fresh.id);
-      lines.push({ ...fresh, nature: old.nature, target: old.target, month: old.month, checked: old.checked && !duplicate, remember: old.remember, newLineName: old.newLineName, attach: old.attach, link: old.link, ambiguous: old.ambiguous, source: old.source, assignedAccountId: old.assignedAccountId, offBudget: old.offBudget, categoryId: old.categoryId });
-    } else lines.push(fresh);
+    lines.push(fresh);
   });
+  // « Doublon » is found on the whole set of lines, then the corrections of the previous preview are put back.
+  const existing = findExisting(lines, stored);
+  for (const [i, fresh] of lines.entries()) {
+    const flagged: PreviewLine = existing.has(fresh.id) ? { ...fresh, existing: true, checked: false } : fresh;
+    const old = before.get(flagged.id);
+    lines[i] = flagged;
+    // The corrections already made on an unchanged line (same account, same rank) are kept.
+    // A locked line stays unchecked whatever the old state was (RG83); so does a line that has just become a « Doublon » (spec 0059, RG33).
+    if (old && old.accountId === flagged.accountId && old.rank === flagged.rank && flagged.accountId !== null) {
+      // Only a line the user touched (or already linked/unlinked) is protected from the automatic pairing; an untouched one may now find its other half.
+      if (old.link !== undefined || old.nature !== flagged.nature || old.checked !== flagged.checked || JSON.stringify(old.target) !== JSON.stringify(flagged.target)) carried.add(flagged.id);
+      const checked = old.checked && !flagged.duplicate && !(flagged.existing && !old.existing);
+      lines[i] = { ...flagged, nature: old.nature, target: old.target, month: old.month, checked, remember: old.remember, newLineName: old.newLineName, attach: old.attach, link: old.link, ambiguous: old.ambiguous, source: old.source, assignedAccountId: old.assignedAccountId, offBudget: old.offBudget, categoryId: old.categoryId };
+    }
+  }
   // Debits and entries of money are listed together, by date (RG59); the sort keeps the file's order for the same day.
-  lines.sort((a, b) => a.row.date.localeCompare(b.row.date) || Number(a.id) - Number(b.id));
+  // The sort is stable: lines of the same day keep the order of the files.
+  lines.sort((a, b) => a.row.date.localeCompare(b.row.date));
   return { lines: linkFaces(d, reconcileLinks(lines), carried), skipped, pairs: [...pairs.values()], choices, errors: reading.errors };
 }
 
@@ -416,7 +509,8 @@ const looksLikeTransfer = (l: PreviewLine): boolean => (isIncome(l) ? l.received
  * A line the user already handled (kept from the previous preview) or unlinked is left alone, and so is a line already imported.
  */
 function linkFaces(d: BudgetData, lines: PreviewLine[], carried: ReadonlySet<string>): PreviewLine[] {
-  const open = lines.filter(l => l.accountId !== null && !l.duplicate && l.link === undefined && !carried.has(l.id) && l.nature !== 'retrait');
+  // A « Doublon » is not paired either: a pair is imported whole, it would be written again with its other face.
+  const open = lines.filter(l => l.accountId !== null && !l.duplicate && !l.existing && l.link === undefined && !carried.has(l.id) && l.nature !== 'retrait');
   const byId = new Map(open.map(l => [l.id, l]));
   const { pairs, ambiguous } = pairFaces(open.map(faceOf), undefined, (debit, credit) => looksLikeTransfer(byId.get(debit.id)!) || looksLikeTransfer(byId.get(credit.id)!));
   const patch = new Map<string, Partial<PreviewLine>>();
@@ -545,7 +639,7 @@ export function changeNature(d: BudgetData, l: PreviewLine, nature: LineNature):
 }
 
 /** The line checked as soon as it has no other problem (spec 0036, RG4); left as it is while something is missing. */
-const checkWhenComplete = (d: BudgetData, l: PreviewLine): PreviewLine => (!l.duplicate && lineProblem(d, l) === null ? { ...l, checked: true } : l);
+const checkWhenComplete = (d: BudgetData, l: PreviewLine): PreviewLine => (!l.duplicate && !l.existing && lineProblem(d, l) === null ? { ...l, checked: true } : l);
 
 /**
  * The line with the envelope (or the account out of the budget, spec 0042) an entry of money goes to (spec 0036, RG4): an entry with a target and no other problem is checked at once,
@@ -565,6 +659,8 @@ export interface PreviewCounts {
   /** Checked and complete: what « Importer N lignes » will write. */
   toImport: number;
   duplicates: number;
+  /** « Doublon »: already in the application under another text (spec 0059). */
+  existing: number;
   /** Lines with no account, target, destination, nature or month yet (checked or not). */
   incomplete: number;
   /** Pairs of the banner with no match chosen yet (RG32). */
@@ -606,7 +702,9 @@ export function previewCounts(d: BudgetData, preview: ImportPreview, scope: Impo
   return {
     toImport: importableIds(d, preview, scope).size,
     duplicates: open.filter(l => l.duplicate).length,
-    incomplete: open.filter(l => !isLocked(l) && !scope.marked?.has(l.pairKey) && lineProblem(d, l)).length,
+    existing: open.filter(l => l.existing).length,
+    // An unchecked « Doublon » is meant to be left out: it is not something to complete.
+    incomplete: open.filter(l => !isLocked(l) && !(l.existing && !l.checked) && !scope.marked?.has(l.pairKey) && lineProblem(d, l)).length,
     incomes: preview.lines.filter(isIncome).length,
     pairsToLink: preview.pairs.filter(p => !p.known && !(p.key in preview.choices)).length,
   };

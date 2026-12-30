@@ -39,7 +39,7 @@ function movementTargetFrom(value: string): MovementTarget | null {
 const CHIP_TONE: Record<LineState, string> = {
   nouveau: 'neutral', a_rattacher: 'warn', a_qualifier: 'warn', compte_a_rattacher: 'warn', doublon: 'gray', doublon_probable: 'info',
   semblable_importee: 'info', saisie_manuelle: 'info', mois_different: 'violet', decochee: 'gray', entree: 'green', importee: 'gray', date_hors_soldes: 'warn',
-  lie: 'info', une_face: 'neutral', complete_virement: 'info', appariement_ambigu: 'warn',
+  lie: 'info', une_face: 'neutral', complete_virement: 'info', appariement_ambigu: 'warn', doublon_import: 'gray',
 };
 export const chipClass = (s: LineState) => `state-chip is-${CHIP_TONE[s]}`;
 
@@ -96,6 +96,9 @@ export function ImportRow({ line: l, months, onChange: onChangeRaw, imported = f
   const attached = transferAttachment(data, l);
   const attachValue = attached ? (attached.kind === 'line' ? `line:${attached.key}` : `env:${attached.id}`) : '';
   const states = lineStates(data, l, imported ? new Set([l.id]) : undefined).filter(s => s !== 'decochee');
+  // A « Doublon » is struck through and greyed while unchecked; it stays editable and checkable (spec 0059, RG33).
+  const struck = l.existing && !l.checked;
+  const purchase = <span className="muted">{l.row.purchaseDate ?? ''}</span>;
 
   // Done lines (imported in this session, or already imported before) are shown struck through and locked (spec 0013, RG82, RG83, RG88).
   if (imported || isLocked(l)) {
@@ -104,6 +107,7 @@ export function ImportRow({ line: l, months, onChange: onChangeRaw, imported = f
       <div className="import-grid import-row is-done" title={imported ? undefined : LOCKED_HELP}>
         <input type="checkbox" checked={false} disabled aria-label={imported ? 'Ligne déjà importée' : 'Déjà importée, non réimportable'} />
         <span className="muted">{dayLabel(l.row.date.slice(0, 7), Number(l.row.date.slice(8, 10)))}</span>
+        {purchase}
         <span className="import-label" title={`${l.row.label} ${l.row.notes}`.trim()}>
           <span className="ellipsis">
             <AccountDot account={account} /> <s>{l.row.label}</s>
@@ -123,18 +127,19 @@ export function ImportRow({ line: l, months, onChange: onChangeRaw, imported = f
 
   return (
     <>
-      <div className={`import-grid import-row${l.checked ? '' : ' is-off'}${problem && l.accountId !== null && l.nature !== 'a_qualifier' ? ' is-blocked' : ''}${partner ? ' is-paired' : ''}`}>
+      <div className={`import-grid import-row${l.checked ? '' : ' is-off'}${struck ? ' is-existing' : ''}${problem && l.accountId !== null && l.nature !== 'a_qualifier' ? ' is-blocked' : ''}${partner ? ' is-paired' : ''}`}>
         <input type="checkbox" checked={l.checked} aria-describedby={l.receivedHint ? `hint:${l.id}` : undefined} onChange={e => onChange(x => ({ ...x, checked: e.target.checked }))} aria-label={partner ? 'Importer ce virement (les deux lignes)' : 'Importer cette ligne'} />
         <span className="muted">{dayLabel(l.row.date.slice(0, 7), Number(l.row.date.slice(8, 10)))}</span>
+        {purchase}
         <span className="import-label" title={[`${l.row.label} ${l.row.notes}`.trim(), l.receivedHint ? TRANSFER_HINT : ''].filter(Boolean).join('\n')}>
           <span className="ellipsis">
-            <AccountDot account={account} /> {l.row.label}
+            <AccountDot account={account} /> {struck ? <s>{l.row.label}</s> : l.row.label}
           </span>
           {l.row.notes && <span className="import-notes ellipsis">{l.row.notes}</span>}
           {/* The hint of a possible transfer is in the tooltip; screen readers get it here, with no effect on the layout (spec 0015, RG17). */}
           {l.receivedHint && <span className="sr-only" id={`hint:${l.id}`}>{TRANSFER_HINT}</span>}
         </span>
-        <b className={`num import-amount${credit ? ' is-income' : ''}`}>{credit ? money(l.row.amount, true) : money(l.row.amount)}</b>
+        <b className={`num import-amount${credit ? ' is-income' : ''}`}>{struck ? <s>{money(l.row.amount, credit)}</s> : money(l.row.amount, credit)}</b>
         {(
           <>
             <select className="su-select" value={l.nature} onChange={e => onChange(x => changeNature(data, x, e.target.value as LineNature))}>

@@ -12,7 +12,7 @@ import { changeMonth, changeNature, completionOf, isImportMonth, isIncome, isLoc
 export type LineState =
   | 'nouveau' | 'a_rattacher' | 'a_qualifier' | 'compte_a_rattacher' | 'doublon' | 'doublon_probable'
   | 'semblable_importee' | 'saisie_manuelle' | 'mois_different' | 'decochee' | 'entree' | 'importee' | 'date_hors_soldes'
-  | 'lie' | 'une_face' | 'complete_virement' | 'appariement_ambigu';
+  | 'lie' | 'une_face' | 'complete_virement' | 'appariement_ambigu' | 'doublon_import';
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -34,9 +34,10 @@ export const STATE_LABEL: Record<LineState, string> = {
   une_face: 'Une face',
   complete_virement: 'Complète le virement',
   appariement_ambigu: 'Appariement ambigu',
+  doublon_import: 'Doublon',
 };
 
-export const STATE_ORDER: LineState[] = ['nouveau', 'a_rattacher', 'a_qualifier', 'compte_a_rattacher', 'doublon', 'doublon_probable', 'semblable_importee', 'saisie_manuelle', 'mois_different', 'decochee', 'entree', 'importee', 'date_hors_soldes', 'lie', 'une_face', 'complete_virement', 'appariement_ambigu'];
+export const STATE_ORDER: LineState[] = ['nouveau', 'a_rattacher', 'a_qualifier', 'compte_a_rattacher', 'doublon', 'doublon_import', 'doublon_probable', 'semblable_importee', 'saisie_manuelle', 'mois_different', 'decochee', 'entree', 'importee', 'date_hors_soldes', 'lie', 'une_face', 'complete_virement', 'appariement_ambigu'];
 
 /**
  * States of a line. « Nouveau » is a line with nothing left to do that is not already imported; « Décochée » is a debit unchecked by choice; « Déjà importée » (`doublon`) is a locked line, which has no other state (RG87);
@@ -47,11 +48,16 @@ export function lineStates(d: BudgetData, l: PreviewLine, done: ReadonlySet<stri
   // A line already imported before is « déjà traitée »: locked, with no other state, not even « Décochée » (RG83, RG87).
   if (isLocked(l)) return ['doublon'];
   const out: LineState[] = isIncome(l) ? ['entree'] : [];
+  // A « Doublon » left unchecked has nothing else to say (spec 0059, RG33); once checked, it shows what is missing like any line.
+  if (l.existing) {
+    out.push('doublon_import');
+    if (!l.checked) return out;
+  }
   const problem = lineProblem(d, l);
   if (l.accountId === null) out.push('compte_a_rattacher');
   else if (l.nature === 'a_qualifier') out.push('a_qualifier');
   else if (problem) out.push('a_rattacher');
-  else if (!isIncome(l)) out.push('nouveau');
+  else if (!isIncome(l) && !l.existing) out.push('nouveau');
   // The target is a fixed/credit line whose typed actual the first expense would replace (spec 0014, RG6): informative, not blocking.
   // The bank date is outside what the balances cover: informative, the line stays importable (spec 0015, RG6).
   if (lineBalanceWarning(d, l) !== null) out.push('date_hors_soldes');
@@ -62,8 +68,8 @@ export function lineStates(d: BudgetData, l: PreviewLine, done: ReadonlySet<stri
     else if (!l.link) out.push('une_face');
   }
   if (l.ambiguous && !l.link) out.push('appariement_ambigu');
-  if (l.similarImported === 'probable') out.push('doublon_probable');
-  if (l.similarImported === 'semblable') out.push('semblable_importee');
+  if (!l.existing && l.similarImported === 'probable') out.push('doublon_probable');
+  if (!l.existing && l.similarImported === 'semblable') out.push('semblable_importee');
   if (l.similarManual) out.push('saisie_manuelle');
   // The month differs from the one whose period contains the date (spec 0039, RG21); a date before the start of the budget is compared to its calendar month.
   if (l.month !== (monthOfDate(d, l.row.date) ?? l.row.date.slice(0, 7))) out.push('mois_different');
@@ -155,8 +161,10 @@ export function pruneFilters(f: PreviewFilters, lines: PreviewLine[]): PreviewFi
  * are checked together: the other face of a line follows it (spec 0016, RG7).
  */
 export function setChecked(lines: PreviewLine[], ids: ReadonlySet<string>, checked: boolean, done: ReadonlySet<string> = NONE): PreviewLine[] {
-  const all = new Set(ids);
-  for (const l of lines) if (ids.has(l.id)) {
+  // Checking in bulk leaves the « Doublon » lines alone: each one is checked by hand (spec 0059).
+  const picked = new Set(lines.filter(l => ids.has(l.id) && !(checked && l.existing)).map(l => l.id));
+  const all = new Set(picked);
+  for (const l of lines) if (picked.has(l.id)) {
     const partner = linkedPartner(lines, l);
     if (partner) all.add(partner.id);
   }
