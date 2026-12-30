@@ -1,5 +1,6 @@
-import { round2, currentMonthKey } from '../domain/format';
-import { isGoalYearEditable } from '../domain/goals';
+import { round2, currentMonthKey, rawNumber } from '../domain/format';
+import { EMERGENCY_NAME, emergencyGoalOf, isGoalYearEditable } from '../domain/goals';
+import { accounts } from '../domain/ledger';
 import type { BudgetData, Goal, GoalKind, GoalScope, MonthKey } from '../domain/types';
 
 /*
@@ -50,6 +51,48 @@ export interface GoalDraft {
   scope: GoalScope | null;
   /** `amount`: optional due date `YYYY-MM-DD`, empty = none. */
   due: string;
+  /** `amount`: « C'est mon fonds de secours » (spec 0062, RG3). Ignored for the other kinds. */
+  emergency?: boolean;
+}
+
+/** Same day and month one year later; 29 February gives 28 February. */
+function nextYearDate(date: string): string {
+  const next = `${+date.slice(0, 4) + 1}${date.slice(4)}`;
+  return isIsoDate(next) ? next : `${next.slice(0, 8)}28`;
+}
+
+/**
+ * Prefilled creation form of the « fonds de secours » of `year` (spec 0062, RG13): name, target and accounts of the one of the previous year;
+ * a due date within that year moves one year later, another one is kept. Without a previous one, only the name is filled.
+ */
+export function emergencyDraft(d: BudgetData, year: number): GoalDraft {
+  const previous = emergencyGoalOf(d, year - 1);
+  const base = { kind: 'amount' as const, scope: null, emergency: true };
+  if (!previous) return { ...base, name: EMERGENCY_NAME, target: '', accounts: [], due: '' };
+  // Accounts that no longer exist are left out: they would be ticked without being visible.
+  const known = new Set(accounts(d).map(a => a.key));
+  const due = previous.due ?? '';
+  return {
+    ...base,
+    name: previous.name,
+    target: rawNumber(previous.target),
+    accounts: (previous.accounts ?? []).filter(k => known.has(k)),
+    due: due.startsWith(`${year - 1}-`) ? nextYearDate(due) : due,
+  };
+}
+
+/** Gives the mark to `goal` and takes it from the goal of the same year that had it (RG1, RG3). */
+function moveEmergencyMark(goals: Goal[], goal: Goal): void {
+  for (const g of goals) if (g !== goal && g.year === goal.year && g.emergency) g.emergency = false;
+  goal.emergency = true;
+}
+
+/** « Utiliser comme fonds de secours » (RG2, RG3). Returns false (nothing changed) for another kind of goal, an unknown one or a past year. */
+export function setEmergencyGoal(d: BudgetData, id: string, today: MonthKey = currentMonthKey()): boolean {
+  const g = editable(d, id, today);
+  if (!g || g.kind !== 'amount') return false;
+  moveEmergencyMark(d.goals!, g);
+  return true;
 }
 
 export type GoalField = 'name' | 'target' | 'params' | 'due';
@@ -79,7 +122,7 @@ export function createGoal(d: BudgetData, year: number, draft: GoalDraft, id: st
   const goals = (d.goals ??= []);
   const target = (parseGoalTarget(draft.target, draft.kind) as { value: number }).value;
   const due = draft.due.trim();
-  goals.push({
+  const goal: Goal = {
     id,
     year,
     kind: draft.kind,
@@ -89,7 +132,9 @@ export function createGoal(d: BudgetData, year: number, draft: GoalDraft, id: st
     ...(draft.kind === 'amount' || draft.kind === 'saved' ? { accounts: [...draft.accounts] } : {}),
     ...(draft.kind === 'cap' && draft.scope ? { scope: draft.scope } : {}),
     position: goals.reduce((max, g) => Math.max(max, g.position), -1) + 1,
-  });
+  };
+  goals.push(goal);
+  if (draft.kind === 'amount' && draft.emergency) moveEmergencyMark(goals, goal);
   return null;
 }
 

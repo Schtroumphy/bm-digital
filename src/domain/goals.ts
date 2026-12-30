@@ -117,14 +117,32 @@ export const isGoalYearEditable = (year: number, today: MonthKey = currentMonthK
 /** Goals of a year, in creation order (RG13). */
 export const goalsOfYear = (d: BudgetData, year: number): Goal[] => (d.goals ?? []).filter(g => g.year === year).sort((a, b) => a.position - b.position);
 
-/** First goal of a kind in the current year, by creation order; null when there is none (spec 0032, Q2). */
-export const firstGoalOfKind = (d: BudgetData, kind: GoalKind, today: MonthKey = currentMonthKey()): Goal | null =>
-  goalsOfYear(d, currentYear(today)).find(g => g.kind === kind) ?? null;
+/** First goal of a kind in a year, by creation order; null when there is none (spec 0032, Q2). */
+export const firstGoalOfKind = (d: BudgetData, kind: GoalKind, year: number): Goal | null => goalsOfYear(d, year).find(g => g.kind === kind) ?? null;
 
-/** The goals the small cards of the Budget and the Accueil show (RG16): the first 3 of the current year, by creation order, computed like the Objectifs screen. */
+/** The goals the small cards of the Budget and the Accueil show (RG16): the first 3 of the displayed year, by creation order, computed like the Objectifs screen. */
 export const SUMMARY_GOALS = 3;
-export function summaryGoals(d: BudgetData, ledger: Ledger, today: MonthKey = currentMonthKey()): GoalView[] {
-  return goalsOfYear(d, currentYear(today)).slice(0, SUMMARY_GOALS).map(g => goalView(d, ledger, g, today));
+export function summaryGoals(d: BudgetData, ledger: Ledger, year: number, today: MonthKey = currentMonthKey()): GoalView[] {
+  return goalsOfYear(d, year).slice(0, SUMMARY_GOALS).map(g => goalView(d, ledger, g, today));
+}
+
+/** Default name of the « fonds de secours » goal. */
+export const EMERGENCY_NAME = 'Fonds de secours';
+
+/** The goal of a year marked « fonds de secours » (spec 0062, RG1); null when there is none: no other goal stands in for it (RG5). */
+export const emergencyGoalOf = (d: BudgetData, year: number): Goal | null => goalsOfYear(d, year).find(g => g.kind === 'amount' && g.emergency === true) ?? null;
+
+/**
+ * What the « fonds de secours » indicator of the Budget and the Accueil shows for a displayed year (spec 0062): the marked goal, the offer to
+ * create it (current or next year, RG12), or nothing (past year without one, RG16, or beyond next year, RG9).
+ */
+export type EmergencyState = { kind: 'goal'; year: number; view: GoalView } | { kind: 'missing'; year: number } | { kind: 'none'; year: number };
+
+export function emergencyState(d: BudgetData, ledger: Ledger, year: number, today: MonthKey = currentMonthKey()): EmergencyState {
+  if (year > currentYear(today) + 1) return { kind: 'none', year };
+  const goal = emergencyGoalOf(d, year);
+  if (goal) return { kind: 'goal', year, view: goalView(d, ledger, goal, today) };
+  return { kind: isGoalYearEditable(year, today) ? 'missing' : 'none', year };
 }
 
 /**
@@ -198,6 +216,10 @@ export function goalView(d: BudgetData, ledger: Ledger, goal: Goal, today: Month
   const refIdx = ref !== null && refInYear ? parseMonth(ref).month : -1;
   const isAccountKind = kind === 'amount' || kind === 'saved';
 
+  // Spec 0062, RG8: next year with no month started yet, an amount goal shows today's balances (last started month) instead of 0.
+  const awaiting = kind === 'amount' && ref === null && year === currentYear(today) + 1;
+  const valueMonth = awaiting ? referenceMonth(d, today) : ref;
+
   const all = accounts(d);
   const checkedKeys = new Set((goal.accounts ?? []).filter(k => all.some(a => a.key === k)));
   const bal = (key: string, m: MonthKey) => ledger.accMonth(key, m)?.balance ?? 0;
@@ -225,14 +247,14 @@ export function goalView(d: BudgetData, ledger: Ledger, goal: Goal, today: Month
   };
   const series: (number | null)[] = monthsOfYear.map((m, i) => (ref !== null && (hasData(m) || m === ref) ? valueAt(i) : null));
   // Outside the year only the balance of the amount goals and the rate of the reference month mean something; ceilings and savings start at 0.
-  const outside = ref === null ? 0 : kind === 'rate' ? monthSummary(d, ledger, ref).savingsRate : kind === 'amount' ? round2([...checkedKeys].reduce((s, k) => s + bal(k, ref), 0)) : 0;
-  const current = ref === null ? 0 : refInYear ? valueAt(refIdx) : outside;
+  const outside = valueMonth === null ? 0 : kind === 'rate' ? monthSummary(d, ledger, valueMonth).savingsRate : kind === 'amount' ? round2([...checkedKeys].reduce((s, k) => s + bal(k, valueMonth), 0)) : 0;
+  const current = valueMonth === null ? 0 : refInYear ? valueAt(refIdx) : outside;
 
   const goalAccounts: GoalAccount[] = isAccountKind
     ? all.map(a => ({
         key: a.key,
         name: a.name,
-        balance: ref === null ? 0 : kind === 'amount' ? bal(a.key, ref) : refInYear ? cumulative([a.key], refIdx) : 0,
+        balance: valueMonth === null ? 0 : kind === 'amount' ? bal(a.key, valueMonth) : refInYear ? cumulative([a.key], refIdx) : 0,
         checked: checkedKeys.has(a.key),
       }))
     : [];

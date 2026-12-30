@@ -418,6 +418,11 @@ export interface Goal {
   due?: string;
   /** `amount` and `saved` goals: keys of the `epa` / `inv` lines taken into account. */
   accounts?: string[];
+  /**
+   * Spec 0062: « fonds de secours » mark of an `amount` goal, at most one `true` per year. `false` = the mark was given to another goal;
+   * absent = never marked. The difference keeps the loading step from marking the migrated goal again (RG4).
+   */
+  emergency?: boolean;
   /** `cap` goals only. */
   scope?: GoalScope;
   /** Creation order; goals of a year are shown by increasing position. */
