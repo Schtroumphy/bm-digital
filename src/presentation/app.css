@@ -716,6 +716,9 @@ button.tab { border: 0; background: none; font: inherit; font-weight: 700; }
 .line-grid.is-tpl.is-tpl-env { grid-template-columns: minmax(0, 1fr) 90px; }
 .tpl-kpis { display: flex; gap: 12px; }
 .tpl-kpis .kpi { min-width: 180px; }
+.tpl-kpis .switch { margin-left: auto; align-self: center; }
+/* Reordering the model lines: envelopes cannot be moved, their rows are locked and dimmed (spec 0060, RG2). */
+.line-row.is-tpl-env[inert] { opacity: 0.55; }
 
 /* Import CSV des dépenses (spec 0013) */
 .import-wizard { background: #fff; border: 1px solid rgba(32, 30, 29, 0.09); }

@@ -3,8 +3,18 @@ import { EditableAmount, EditableText } from '../components/Editable';
 import { Icon } from '../components/Icon';
 import { PayModePicker } from '../components/PayModePicker';
 import { BAD, GOOD, tone, toneVars } from '../components/tone';
+import { useRowReorder } from '../components/useRowReorder';
 import { applyTemplate, saveAsTemplate } from '../../application/actions';
-import { addTemplateLine, deleteTemplateLine, setTemplateAllocation, setTemplateLinePayment, updateTemplateLine } from '../../application/template';
+import {
+  addTemplateLine,
+  deleteTemplateLine,
+  isInTemplateOffBudgetGroup,
+  moveTemplateLine,
+  setTemplateAllocation,
+  setTemplateLinePayment,
+  templateLineZone,
+  updateTemplateLine,
+} from '../../application/template';
 import { isAccountTransfer, isLineInBudget, lineDisplayName } from '../../domain/bank';
 import { blockTotals, templateSummary } from '../../domain/budget';
 import { money, monthLabel, percent } from '../../domain/format';
@@ -22,6 +32,10 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
   const { data, ledger, update } = useStore();
   const { setEditing, openMenu } = useUi();
   const [target, setTarget] = useState<MonthKey>(month);
+  // « Réordonner les lignes » (spec 0060): display only, so it is off again each time the screen is opened.
+  const [reorder, setReorder] = useState(false);
+  // One hook for the whole screen: the zone of each row keeps it inside its block and section.
+  const reorderer = useRowReorder((key, toIndex) => update(d => void moveTemplateLine(d, key, toIndex)));
   const t = data.template;
   const allocTotal = data.envelopes.reduce((s, e) => s + (t.envAlloc[e.id] ?? 0), 0);
   const sum = templateSummary(data);
@@ -76,6 +90,12 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
           <div className="kpi-label">Taux d’épargne</div>
           <div className="kpi-box-value is-plain">{percent(sum.savingsRate)}</div>
         </div>
+        <button type="button" role="switch" aria-checked={reorder} className={`switch${reorder ? ' is-on' : ''}`} title="Déplacer les lignes des blocs pour les ordonner" onClick={() => setReorder(!reorder)}>
+          <span className="switch-track">
+            <span className="switch-thumb" />
+          </span>
+          Réordonner les lignes
+        </button>
       </div>
       <div className="budget-grid">
         {ORDER.map(block => {
@@ -84,9 +104,9 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
           // A transfer between accounts is listed but out of the totals (spec 0050, RG34).
           const total = blockTotals(lines.filter(l => !isAccountTransfer(data, l)).map(l => ({ ...l, actual: null })), block).budget;
           const sections: { label: string; keys: string[] }[] = [];
-          // As in the monthly budget: variable lines paid from an out-of-budget account are grouped under « Hors budget » (display only).
+          // As in the monthly budget, lines out of the budget are grouped under « Hors budget » (display only, variable, savings and investments).
           const inBudget = (l: (typeof lines)[number]) => isLineInBudget(data, { ...l, actual: null });
-          const offBudget = block === 'var' || block === 'epa' || block === 'inv' ? lines.filter(l => !inBudget(l)) : [];
+          const offBudget = lines.filter(l => isInTemplateOffBudgetGroup(data, l));
           for (const l of lines) {
             if (offBudget.includes(l)) continue;
             const sec = sections.find(s => s.label === l.section);
@@ -118,9 +138,10 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
                   {sec.label && <div className="block-section">{sec.label}</div>}
                   {sec.keys.map(key => {
                     const l = lines.find(x => x.key === key)!;
-                    return (
+                    const row = (
                       <div
                         key={key}
+                        inert={reorder}
                         className={`line-grid line-row is-tpl${inBudget(l) ? '' : ' is-off-budget'}`}
                         onContextMenu={e => openMenu(e, lineDisplayName(data, l), [{ label: 'Supprimer la ligne', danger: true, onSelect: () => update(d => void deleteTemplateLine(d, key)) }])}
                       >
@@ -135,13 +156,22 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
                         </EditableAmount>
                       </div>
                     );
+                    // While reordering, the row is inert (no edit, no menu) and wrapped with its handle and its drop target.
+                    if (!reorder) return row;
+                    const zone = templateLineZone(data, key).map(x => x.key);
+                    return (
+                      <div key={key} {...reorderer.item(key, zone)}>
+                        {reorderer.handle(key, zone, lineDisplayName(data, l))}
+                        {row}
+                      </div>
+                    );
                   })}
                 </div>
               ))}
               {lines.length === 0 && <div className="block-section">Aucune ligne</div>}
               <div style={{ flex: 1 }} />
               <div className="line-grid block-foot is-tpl">
-                <div className="add-btn" title="Ajouter une ligne" onClick={add}>
+                <div className={`add-btn${reorder ? ' is-disabled' : ''}`} title="Ajouter une ligne" onClick={reorder ? undefined : add}>
                   <span className="add-icon">
                     <Icon name="plus" size={13} stroke={3} />
                   </span>
@@ -161,7 +191,7 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
             <div className="block-strip">{money(allocTotal)}</div>
           </div>
           {data.envelopes.map(e => (
-            <div key={e.id} className="line-grid line-row is-tpl is-tpl-env">
+            <div key={e.id} inert={reorder} className="line-grid line-row is-tpl is-tpl-env">
               <div className="line-name">
                 <span className="dot is-10" style={{ background: tone(e.hue).base, marginRight: 6 }} />
                 {envelopeLabel(e)}
@@ -174,6 +204,7 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
           {data.envelopes.length === 0 && <div className="block-section">Aucune enveloppe</div>}
         </div>
       </div>
+      {reorder && reorderer.live}
     </>
   );
 }

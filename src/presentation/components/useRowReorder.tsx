@@ -5,7 +5,7 @@ import { Icon } from './Icon';
 /**
  * Reordering of rows by drag and drop (native browser API) and by keyboard (spec 0055).
  *
- * One call per list of rows that share a block (Budget: one per block card; Simulation: one per block). Each row belongs to a zone,
+ * One call per list of rows (Budget: one per block card; Simulation: one per block; Modèle: one for the screen). Each row belongs to a zone,
  * given as the ordered ids of the rows it can be swapped with. A row dropped outside its zone is refused: the zone check is the
  * absence of `preventDefault` on `dragover`, which makes the browser show the « interdit » cursor and ignore the drop.
  *
