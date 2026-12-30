@@ -1,6 +1,6 @@
 import type {
   AccountBalanceEntry, AccountMovement, Adjustment, CashAdjustment, ImportAccountLink, ImportNature, ImportRule, ImportTarget, BankAccount, BlockKey, Category, CategoryBudget, BudgetData, SimBlockKey, Simulation, Envelope, EnvHistory, ExecMode, Line, LineCheck,
-  MonthData, MovementTarget, Goal, GoalKind, GoalScope, PayMode, PlannedItem, TemplateLine, Transaction, Transfer, TxType, YearClose, AccountKind,
+  MonthData, MovementTarget, Goal, GoalKind, GoalScope, PayMode, PlannedItem, TemplateLine, Transaction, Transfer, TxType, YearClose, YearExtra, AccountKind,
 } from '../domain/types';
 import { emptyRows, type ReadRows, type SelectRow, type TableRows } from './supabaseSchema';
 
@@ -276,6 +276,10 @@ export function toRows(d: BudgetData): TableRows {
     rows.year_closes.push({ year: Number(year), closed: c.closed, overrides: c.overrides });
   }
 
+  (d.yearExtras ?? []).forEach((e, position) =>
+    rows.year_extras.push({ id: e.id, year: e.year, label: e.label, amount: e.amount, pay_mode: e.payMode, position }),
+  );
+
   return rows;
 }
 
@@ -501,6 +505,8 @@ export function fromRows(rows: ReadRows): BudgetData | null {
   const closes: Record<string, YearClose> = {};
   for (const r of rows.year_closes) closes[String(r.year)] = { closed: r.closed, overrides: r.overrides as Record<string, number> };
 
+  const yearExtras: YearExtra[] = byPosition(rows.year_extras).map(r => ({ id: r.id, year: r.year, label: r.label, amount: r.amount, payMode: r.pay_mode as PayMode }));
+
   return {
     version: 1,
     firstMonth: s.first_month,
@@ -524,6 +530,7 @@ export function fromRows(rows: ReadRows): BudgetData | null {
     ...(simulations.length ? { simulations } : {}),
     planned,
     closes,
+    ...(yearExtras.length ? { yearExtras } : {}),
     settings: compact({
       emergencyAccounts: s.emergency_accounts,
       emergencyTarget: s.emergency_target,

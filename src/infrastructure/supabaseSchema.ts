@@ -44,6 +44,7 @@ export const TABLE_ORDER: readonly TableName[] = [
   'cash_adjustments',
   'planned_items',
   'year_closes',
+  'year_extras',
 ];
 
 /** Primary key of each table, without `user_id` (the database scopes every request to the signed-in user). */
@@ -75,6 +76,7 @@ export const TABLE_KEYS: Record<TableName, readonly string[]> = {
   cash_adjustments: ['id'],
   planned_items: ['id'],
   year_closes: ['year'],
+  year_extras: ['id'],
 };
 
 export type AnyRow = Record<string, unknown>;

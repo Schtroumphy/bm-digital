@@ -318,6 +318,26 @@ export function describeBudgetRepositoryContract(name: string, makeStorage: () =
       expect(await open().load()).not.toHaveProperty('cashAdjustments');
     });
 
+    it('spec 0065 : les ajouts hors budget suivent leur ajout, leur modification et leur suppression (CA8)', async () => {
+      const repo = open();
+      const data = completeData();
+      data.yearExtras = [
+        { id: 'x1', year: 2026, label: 'Défi 52 semaines', amount: 1378, payMode: 'especes' },
+        { id: 'x2', year: 2026, label: 'Cagnotte', amount: 200.55, payMode: 'virtuel' },
+      ];
+      await repo.save(data);
+      expect((await open().load())!).toEqual(data);
+      data.yearExtras[0] = { ...data.yearExtras[0], label: 'Défi', amount: 500, payMode: 'virtuel' };
+      await repo.save(data);
+      expect((await open().load())!.yearExtras).toEqual(data.yearExtras);
+      data.yearExtras = [data.yearExtras[1]];
+      await repo.save(data);
+      expect((await open().load())!.yearExtras).toEqual(data.yearExtras);
+      delete data.yearExtras;
+      await repo.save(data);
+      expect(await open().load()).not.toHaveProperty('yearExtras');
+    });
+
     it('spec 0019 : la cible d’un transfert est conservée, les transferts sans cible restent sans cible', async () => {
       const repo = open();
       const data = completeData();
