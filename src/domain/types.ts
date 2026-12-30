@@ -446,6 +446,20 @@ export interface Simulation {
   rows: SimulationRow[];
 }
 
+/**
+ * Money put aside outside the budget (saving challenge, cash box...), noted in the closing of a year (spec 0065). It is information only: no balance
+ * reads it. Unrelated to the « hors budget » marker of an operation (spec 0031).
+ */
+export interface YearExtra {
+  id: string;
+  /** Year of the closing where it was typed (RG1). */
+  year: number;
+  label: string;
+  /** Always > 0, to the cent (RG4). */
+  amount: number;
+  payMode: PayMode;
+}
+
 export interface BudgetData {
   version: 1;
   /**
@@ -489,5 +503,7 @@ export interface BudgetData {
   simulations?: Simulation[];
   planned: PlannedItem[];
   closes: Record<string, YearClose>;
+  /** Additions outside the budget noted in the year closings, in typing order (spec 0065). Absent = none. */
+  yearExtras?: YearExtra[];
   settings: Settings;
 }

@@ -1003,6 +1003,36 @@ export type Database = {
         }
         Relationships: []
       }
+      year_extras: {
+        Row: {
+          amount: number
+          id: string
+          label: string
+          pay_mode: string
+          position: number
+          user_id: string
+          year: number
+        }
+        Insert: {
+          amount: number
+          id: string
+          label: string
+          pay_mode: string
+          position?: number
+          user_id?: string
+          year: number
+        }
+        Update: {
+          amount?: number
+          id?: string
+          label?: string
+          pay_mode?: string
+          position?: number
+          user_id?: string
+          year?: number
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
