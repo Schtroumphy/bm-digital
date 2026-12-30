@@ -51,7 +51,7 @@ export const isInTemplateOffBudgetGroup = (d: BudgetData, l: TemplateLine): bool
   (l.block === 'var' || l.block === 'epa' || l.block === 'inv') && !isLineInBudget(d, { ...l, actual: null });
 
 /**
- * The model lines a line can be swapped with, in display order (spec 0060, RG3): same block, same section, and same side of the
+ * The model lines a line can be swapped with, in display order (spec 0061, RG3): same block, same section, and same side of the
  * « Hors budget » group. Empty for an unknown line.
  */
 export function templateLineZone(d: BudgetData, key: string): TemplateLine[] {

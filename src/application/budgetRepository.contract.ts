@@ -160,7 +160,7 @@ export function describeBudgetRepositoryContract(name: string, makeStorage: () =
       expect(await open().load()).toEqual(swapped);
     });
 
-    it('spec 0060 : un modèle réordonné est enregistré puis restitué dans le même ordre', async () => {
+    it('spec 0061 : un modèle réordonné est enregistré puis restitué dans le même ordre', async () => {
       const repo = open();
       const data = completeData();
       await repo.save(data);

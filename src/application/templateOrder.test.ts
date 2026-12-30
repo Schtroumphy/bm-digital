@@ -21,7 +21,7 @@ function makeTransfers(d: BudgetData, lineKeys: string[]) {
   for (const k of lineKeys) d.template.lines.find(l => l.key === k)!.linkedAccountId = 'acc-main';
 }
 
-describe('réordonner les lignes du modèle (spec 0060)', () => {
+describe('réordonner les lignes du modèle (spec 0061)', () => {
   it('CA1 : place une ligne en première position, les autres blocs sont inchangés', () => {
     const d = seedData();
     const others = d.template.lines.filter(l => l.block !== 'fix');

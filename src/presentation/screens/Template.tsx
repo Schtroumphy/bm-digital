@@ -32,7 +32,7 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
   const { data, ledger, update } = useStore();
   const { setEditing, openMenu } = useUi();
   const [target, setTarget] = useState<MonthKey>(month);
-  // « Réordonner les lignes » (spec 0060): display only, so it is off again each time the screen is opened.
+  // « Réordonner les lignes » (spec 0061): display only, so it is off again each time the screen is opened.
   const [reorder, setReorder] = useState(false);
   // One hook for the whole screen: the zone of each row keeps it inside its block and section.
   const reorderer = useRowReorder((key, toIndex) => update(d => void moveTemplateLine(d, key, toIndex)));

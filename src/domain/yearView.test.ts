@@ -1,325 +1,419 @@
 import { describe, expect, it } from 'vitest';
 import { defaultBankAccounts, newEnvelopeAccount } from './bank';
-import { blockTotals, budgetLines, monthSummary } from './budget';
+import { estimatedBalance, estimatedBalanceTotal } from './budget';
 import { emptyData } from './empty';
+import { envelopeAccountTotal } from './envelopeCash';
 import { Ledger } from './ledger';
-import type { BlockKey, BudgetData, Line } from './types';
-import { rowTotal, yearLineDetails, yearView, type YearBlockId, type YearMode, type YearRow } from './yearView';
+import type { BankAccount, BlockKey, BudgetData, Line } from './types';
+import { yearCellEntries, yearLineDetails, yearView, type YearBlockId, type YearMode } from './yearView';
 
 const ln = (key: string, block: BlockKey, budget: number, extra: Partial<Line> = {}): Line => ({ key, block, section: 'Général', name: key, budget, actual: null, ...extra });
 
-/** Budget started in 2027-01; January to March (March = current month) initialized; April initialized but in the future; 2027-05 not created. */
+const account = (id: string, kind: BankAccount['kind'] = 'epargne'): BankAccount => ({ id, name: id, hue: 10, isDefault: false, openingBalance: 0, openingMonth: '2027-01', inBudget: true, archived: false, kind, openingConfirmed: true });
+
+/**
+ * Budget started in 2027-01 with 180 on the main account; January to March (March = current month) initialized; April initialized but in the
+ * future; May not created. The amounts are those of CA2.
+ */
 function started(): BudgetData {
   const d = emptyData();
   d.firstMonth = '2027-01';
   d.accounts = defaultBankAccounts('2027-01');
+  d.accounts.find(a => a.isDefault)!.openingBalance = 180;
   d.envelopes = [{ id: 'vac', name: 'Vacances', hue: 40, openingCash: 0, accountId: 'acc-vac' }];
   d.accounts.push(newEnvelopeAccount('acc-vac', 'vac', 'Vacances', 40, 0, '2027-01'));
   const lines = [
-    ln('sal', 'rev', 3000, { actual: 3000 }),
-    ln('cre', 'cre', 200, { actual: 200 }),
-    ln('loyer', 'fix', 900, { actual: 900 }),
-    ln('cou', 'var', 300, { name: 'Courses', section: 'Quotidien', actual: 120 }),
-    ln('lt', 'epa', 300, { name: 'Épargne LT', actual: 300 }),
-    ln('etf', 'inv', 140, { name: 'ETF', actual: 140 }),
+    ln('sal', 'rev', 2570, { actual: 2570 }),
+    ln('loyer', 'fix', 673, { actual: 673 }),
+    ln('cou', 'var', 290, { name: 'Courses', section: 'Quotidien', actual: 100 }),
+    ln('pret', 'cre', 202, { actual: 202 }),
+    ln('etf', 'inv', 150, { name: 'ETF' }),
+    ln('lt', 'epa', 320, { name: 'Épargne LT' }),
   ];
-  for (const m of ['2027-01', '2027-02', '2027-03', '2027-04']) d.months[m] = { initialized: true, lines: lines.map(l => ({ ...l })), alloc: { vac: 200 }, transfersDone: {} };
+  for (const m of ['2027-01', '2027-02', '2027-03', '2027-04']) d.months[m] = { initialized: true, lines: lines.map(l => ({ ...l })), alloc: { vac: 114 }, transfersDone: {} };
   return d;
 }
 
 const TODAY = '2027-03';
-const run = (d: BudgetData, mode: YearMode, today = TODAY) => yearView(d, new Ledger(d, today), 2027, mode, today);
+const run = (d: BudgetData, mode: YearMode, year = 2027, today = TODAY) => yearView(d, new Ledger(d, today), year, mode, today);
 const block = (v: ReturnType<typeof run>, id: YearBlockId) => v.blocks.find(b => b.id === id)!;
-const row = (values: (number | null)[], total: YearRow['total'] = 'sum'): YearRow => ({ values, total, dashZero: false });
+const line = (v: ReturnType<typeof run>, id: YearBlockId, name: string) => block(v, id).sections.flatMap(s => s.lines).find(l => l.name === name)!;
 
-describe('vue annuelle : budgété (CA3, CA5)', () => {
-  it('les blocs sont dans l’ordre, fixes et variables séparés (RG8, CA10)', () => {
-    expect(run(started(), 'budget').blocks.map(b => b.id)).toEqual(['rev', 'cre', 'fix', 'var', 'pln', 'epa', 'env', 'inv']);
+/** 2027-12 initialized too, then January 2028. */
+function twoYears(): BudgetData {
+  const d = started();
+  d.months['2027-12'] = { ...structuredClone(d.months['2027-01']) };
+  d.months['2028-01'] = { ...structuredClone(d.months['2027-01']) };
+  return d;
+}
+
+describe('cascade (RG5, RG11, RG13)', () => {
+  it('les blocs sont dans l’ordre du tableau', () => {
+    expect(run(started(), 'budget').blocks.map(b => b.id)).toEqual(['rev', 'fix', 'var', 'cre', 'inv', 'epa', 'env']);
   });
 
-  it('CA3 : le total d’un bloc égale le budget du mois', () => {
-    const d = started();
-    const v = run(d, 'budget');
-    const lines = budgetLines(d, '2027-02');
-    for (const id of ['rev', 'cre', 'fix', 'var', 'epa', 'inv'] as const) expect(block(v, id).values[1]).toBe(blockTotals(lines, id).budget);
-    expect(block(v, 'env').values[1]).toBe(200);
-  });
-
-  it('CA5 / CA26 : un mois non initialisé est vide en budgété ; un mois futur initialisé affiche son budget', () => {
+  it('CA2 : Restant successifs et solde de fin', () => {
     const v = run(started(), 'budget');
-    for (const i of [4, 11]) {
-      expect(v.months[i].shown).toBe(false);
-      for (const b of v.blocks) expect(b.values[i]).toBeNull();
-      for (const r of Object.values(v.summary)) expect(r.values[i]).toBeNull();
-    }
-    expect(v.months[3].shown).toBe(true);
-    expect(block(v, 'rev').values[3]).toBe(3000);
-    expect(rowTotal(block(v, 'rev'), false)).toBe(12000);
-    expect(v.months[4].caption).toBe('non init.');
-    expect(v.months[2].caption).toBe('en cours');
+    const r = v.remaining;
+    expect([r.fix[0], r.var[0], r.expenses[0], r.inv[0], r.epa[0], r.savings[0]]).toEqual([1897, 1607, 1405, 1255, 935, 821]);
+    expect(v.opening[0]).toBe(180);
+    expect(v.closing[0]).toBe(1001);
+    expect(v.expenses[0]).toBe(673 + 290 + 202);
+    expect(v.savings[0]).toBe(150 + 320 + 114);
   });
 
-  it('un mois non initialisé non futur est vide en budgété, avec sa légende', () => {
+  it('un Restant négatif reste négatif et la chaîne continue', () => {
     const d = started();
-    delete d.months['2027-02'];
+    d.months['2027-01'].lines.find(l => l.key === 'sal')!.budget = 0;
     const v = run(d, 'budget');
-    expect(v.months[1]).toMatchObject({ shown: false, caption: 'non init.' });
-    expect(block(v, 'rev').values.slice(0, 3)).toEqual([3000, null, 3000]);
+    expect(v.remaining.savings[0]).toBe(-1749);
+    expect(v.closing[0]).toBe(-1569);
+    expect(v.opening[1]).toBe(-1569);
   });
 
-  it('récapitulatif : reste à placer, taux brut, épargne réelle absente (RG12)', () => {
+  it('seules les lignes comptées dans le budget entrent (RG10)', () => {
     const d = started();
-    const s = monthSummary(d, new Ledger(d, TODAY), '2027-01');
+    d.accounts.push({ ...account('ext', 'courant'), inBudget: false });
+    d.months['2027-01'].lines.push(ln('x', 'var', 77, { name: 'Hors', accountId: 'ext' }));
     const v = run(d, 'budget');
-    expect(v.summary.remaining.values[0]).toBe(s.remaining);
-    expect(v.summary.rate.values[0]).toBe(s.grossSavingsRate);
-    expect(v.summary.grossSavings.values[0]).toBe(s.grossSavings);
-    expect(v.summary.realSavings.values[0]).toBeNull();
-    expect(v.summary.income.values[0]).toBe(s.income);
-    expect(v.summary.expenses.values[0]).toBe(s.expenses);
-  });
-
-  it('revenus nuls : taux à 0 %', () => {
-    const d = started();
-    for (const l of d.months['2027-01'].lines) if (l.block === 'rev') l.budget = 0;
-    expect(run(d, 'budget').summary.rate.values[0]).toBe(0);
+    expect(line(v, 'var', 'Hors')).toBeUndefined();
+    expect(v.remaining.var[0]).toBe(1607);
   });
 });
 
-describe('vue annuelle : réel (CA4, CA6)', () => {
-  it('CA4 : revenus, dépenses, épargne réelle, taux et total investi égalent monthSummary', () => {
+describe('soldes chaînés (RG14 à RG19)', () => {
+  it('CA3 : le solde de début d’un mois est le solde de fin du précédent, de décembre à janvier aussi', () => {
+    const d = twoYears();
+    const v = run(d, 'budget');
+    expect(v.opening[1]).toBe(v.closing[0]);
+    expect(run(d, 'budget', 2028).opening[0]).toBe(v.closing[11]);
+    expect(run(d, 'budget', 2028).opening[0]).toBe(180 + 5 * 821);
+  });
+
+  it('CA4 : le premier mois du budget part du solde d’ouverture du compte principal', () => {
     const d = started();
-    const s = monthSummary(d, new Ledger(d, TODAY), '2027-02');
-    const v = run(d, 'real');
-    expect(v.summary.income.values[1]).toBe(blockTotals(budgetLines(d, '2027-02'), 'rev').actual);
-    expect(v.summary.expenses.values[1]).toBe(s.expensesReal);
-    expect(v.summary.realSavings.values[1]).toBe(s.realSavings);
-    expect(v.summary.rate.values[1]).toBe(s.savingsRate);
-    expect(v.summary.investTotal.values[1]).toBe(s.investTotal);
-    expect(v.summary.remaining.values[1]).toBe(s.availableReal);
-    expect(block(v, 'var').values[1]).toBe(120);
+    d.firstMonth = '2027-02';
+    const v = run(d, 'budget');
+    expect(v.opening[0]).toBeNull();
+    expect(v.opening[1]).toBe(180);
+    expect(v.months[0]).toMatchObject({ filled: false, caption: 'avant le début' });
   });
 
-  it('les dépenses réelles incluent les dépenses financées par l’épargne (RG11)', () => {
+  it('CA7 : budgété, mois futurs chaînés ; un mois non initialisé est vide et le suivant reprend le dernier solde', () => {
     const d = started();
-    d.transactions.push({ id: 't1', month: '2027-02', day: 3, label: 'Dentiste', amount: 80, type: 'epd', target: 'lt' });
-    const s = monthSummary(d, new Ledger(d, TODAY), '2027-02');
-    expect(run(d, 'real').summary.expenses.values[1]).toBe(s.expensesReal);
-    expect(s.fundedBySavings).toBe(80);
+    delete d.months['2027-02'];
+    const v = run(d, 'budget');
+    expect(v.months[1]).toMatchObject({ filled: false, caption: 'non init.' });
+    for (const values of [v.opening, v.closing, v.remaining.savings, v.expenses, block(v, 'rev').values, block(v, 'env').values]) {
+      expect(values[1]).toBeNull();
+      expect(values[4]).toBeNull();
+    }
+    expect(v.opening[2]).toBe(v.closing[0]);
+    // April is in the future: budgeted amounts are chained anyway.
+    expect(v.closing[3]).toBe(180 + 3 * 821);
   });
 
-  it('CA6 / CA26 : un mois futur, même initialisé, est nul en réel', () => {
-    const v = run(started(), 'real');
-    for (const b of v.blocks) expect(b.values[3]).toBeNull();
-    expect(v.summary.rate.values[3]).toBeNull();
-  });
-
-  it('CA25 : un mois avant le premier mois du budget est nul, exclu des totaux, avec sa légende', () => {
+  it('CA8 : réel, un mois futur ou antérieur au budget est vide, soldes compris', () => {
     const d = started();
     d.firstMonth = '2027-02';
     const v = run(d, 'real');
-    expect(v.months[0]).toMatchObject({ shown: false, caption: 'avant le début' });
-    for (const b of v.blocks) expect(b.values[0]).toBeNull();
-    for (const r of Object.values(v.summary)) expect(r.values[0]).toBeNull();
-    expect(v.series.every(s => s.values[0] === null)).toBe(true);
-    expect(rowTotal(block(v, 'rev'), true)).toBe(block(v, 'rev').values.filter(x => x !== null).reduce((a, b) => a! + b!, 0)! / 2);
+    for (const i of [0, 3, 4]) {
+      expect(v.months[i].filled).toBe(false);
+      expect(v.opening[i]).toBeNull();
+      expect(v.closing[i]).toBeNull();
+      for (const b of v.blocks) expect(b.values[i]).toBeNull();
+    }
+    expect(v.months[2]).toMatchObject({ filled: true, caption: 'en cours' });
   });
 
-  it('CA28 : un reste à placer réel à 0 s’affiche 0 et compte ; non calculable, il est exclu', () => {
-    const d = started();
-    const v = run(d, 'real');
-    const s = monthSummary(d, new Ledger(d, TODAY), '2027-01');
-    expect(v.summary.remaining.dashZero).toBe(false);
-    expect(v.summary.remaining.values[0]).toBe(s.availableReal);
-    const r = { values: [0, 100, null, null, null, null, null, null, null, null, null, null], total: 'mean' as const, dashZero: false };
-    expect(rowTotal(r, false)).toBe(50);
-    const nul = { ...r, values: [null, 100, ...Array(10).fill(null)] };
-    expect(rowTotal(nul, false)).toBe(100);
-  });
-
-  it('un mois non initialisé non futur affiche son réel (RG5)', () => {
+  it('réel : un mois passé non initialisé est vide et ne change pas le solde reporté (RG17)', () => {
     const d = started();
     delete d.months['2027-02'];
     const v = run(d, 'real');
-    expect(v.months[1].shown).toBe(true);
-    expect(block(v, 'rev').values[1]).toBe(0);
+    expect(block(v, 'rev').values[1]).toBeNull();
+    expect(v.opening[2]).toBe(v.closing[0]);
   });
 
-  it('CA11 : une ligne par enveloppe, allocation en budgété, dépenses nettes en réel', () => {
-    const d = started();
-    d.transactions.push({ id: 'e1', month: '2027-02', day: 3, label: 'Hôtel', amount: 150, type: 'env', target: 'vac' });
-    d.transactions.push({ id: 'e2', month: '2027-02', day: 4, label: 'Remboursement', amount: 40, type: 'envin', target: 'vac' });
-    const env = (mode: YearMode) => block(run(d, mode), 'env');
-    expect(env('budget').sections[0].lines).toHaveLength(1);
-    expect(env('budget').sections[0].lines[0].values[1]).toBe(200);
-    expect(env('real').sections[0].lines[0].values[1]).toBe(110);
-    expect(env('real').values[1]).toBe(110);
-    expect(monthSummary(d, new Ledger(d, TODAY), '2027-02').envelopeSpent).toBe(110);
+  it('les soldes ajustés à la clôture d’une année sont ignorés (RG19)', () => {
+    const d = twoYears();
+    const main = d.accounts.find(a => a.isDefault)!.id;
+    d.closes[2027] = { closed: true, overrides: { [`bank:${main}`]: 99999 } };
+    expect(run(d, 'budget', 2028).opening[0]).toBe(run(d, 'budget').closing[11]);
+  });
+
+  it('année sans donnée ou budget non démarré : tout est vide, sans erreur', () => {
+    const v = run(started(), 'real', 2030);
+    expect(v.hasData).toBe(false);
+    expect(v.closing.every(x => x === null)).toBe(true);
+    expect(run(emptyData(), 'budget').hasData).toBe(false);
   });
 });
 
-describe('vue annuelle : lignes (RG9, RG7, CA12)', () => {
-  it('regroupe par section et nom, une ligne absente d’un mois est nulle (RG9)', () => {
+describe('montants (RG8, RG9)', () => {
+  it('budgété : budget des lignes et allocations', () => {
+    const v = run(started(), 'budget');
+    expect(line(v, 'var', 'Courses').values.slice(0, 5)).toEqual([290, 290, 290, 290, null]);
+    expect(line(v, 'env', 'Vacances').values[0]).toBe(114);
+  });
+
+  it('CA5 : réel, une enveloppe compte son allocation et non ses dépenses', () => {
+    const d = started();
+    for (const m of Object.values(d.months)) m.alloc.vac = 50;
+    d.transactions.push({ id: 'e', month: '2027-01', day: 3, label: 'Hôtel', amount: 20, type: 'env', target: 'vac' });
+    const v = run(d, 'real');
+    expect(line(v, 'env', 'Vacances').values[0]).toBe(50);
+    expect(block(v, 'env').values[0]).toBe(50);
+    expect(v.savings[0]).toBe(50);
+  });
+
+  it('CA6 : réel, l’épargne compte les versements, sans déduire les retraits', () => {
+    const d = started();
+    d.accounts.push(account('liv'));
+    for (const m of Object.values(d.months)) m.lines.find(l => l.key === 'lt')!.linkedAccountId = 'liv';
+    const main = d.accounts.find(a => a.isDefault)!.id;
+    d.accountMovements = [
+      { id: 'in', month: '2027-01', day: 2, label: 'Versement', amount: 200, fromAccountId: main, toAccountId: 'liv', targets: [{ kind: 'line', key: 'lt' }] },
+      { id: 'out', month: '2027-01', day: 20, label: 'Retrait', amount: 80, fromAccountId: 'liv', toAccountId: main },
+    ];
+    const v = run(d, 'real');
+    expect(line(v, 'epa', 'Épargne LT').values[0]).toBe(200);
+    expect(block(v, 'epa').values[0]).toBe(200);
+    expect(v.remaining.epa[0]).toBe(2570 - 673 - 100 - 202 - 200);
+  });
+
+  it('réel : revenus et dépenses au réel, une ligne sans écriture vaut zéro', () => {
+    const v = run(started(), 'real');
+    expect(line(v, 'var', 'Courses').values[0]).toBe(100);
+    expect(line(v, 'inv', 'ETF').values[0]).toBe(0);
+  });
+
+  it('CA15 : ni les dépenses prévues ni un déblocage déjà compté en revenu ne sont ajoutés', () => {
+    const d = started();
+    const before = run(d, 'real');
+    d.planned.push({ id: 'p', year: 2027, month: 0, label: 'Voyage', amount: 500, envelopeId: 'vac' });
+    d.transactions.push({ id: 't', month: '2027-01', day: 3, label: 'REALISATION DE PRET', amount: 2570, type: 'rev', target: 'sal' });
+    const v = run(d, 'real');
+    expect(v.expenses).toEqual(before.expenses);
+    expect(v.closing).toEqual(before.closing);
+    expect(block(v, 'rev').values[0]).toBe(2570);
+  });
+
+  it('une ligne absente d’un mois y est nulle (spec 0044, RG9) et les sections gardent leur titre', () => {
     const d = started();
     d.months['2027-02'].lines.push(ln('ext', 'var', 50, { name: 'Sorties', section: 'Quotidien' }));
-    const sections = block(run(d, 'budget'), 'var').sections;
-    expect(sections.map(s => s.title)).toEqual(['Quotidien']);
-    expect(sections[0].lines.map(l => l.name)).toEqual(['Courses', 'Sorties']);
-    expect(sections[0].lines[1].values.slice(0, 4)).toEqual([null, 50, null, null]);
-    expect(sections[0].lines[1].dashZero).toBe(true);
-  });
-
-  it('CA27 : ligne présente en mars et avril seulement : moyenne sur 2 mois, bloc moyenné sur les mois renseignés', () => {
-    const d = started();
-    for (const m of ['2027-03', '2027-04']) d.months[m].lines.push(ln('ext', 'var', 50, { name: 'Sorties', section: 'Quotidien' }));
     const v = run(d, 'budget');
-    const l = block(v, 'var').sections[0].lines.find(x => x.name === 'Sorties')!;
-    expect(l.values).toEqual([null, null, 50, 50, null, null, null, null, null, null, null, null]);
-    expect(rowTotal(l, false)).toBe(100);
-    expect(rowTotal(l, true)).toBe(50);
-    expect(rowTotal(block(v, 'var'), true)).toBe(325);
-  });
-
-  it('CA12 : une valeur nulle d’une ligne se marque « — » (dashZero), pas celle d’un bloc', () => {
-    const v = run(started(), 'budget');
-    expect(block(v, 'var').sections[0].lines.every(l => l.dashZero)).toBe(true);
-    expect(block(v, 'var').dashZero).toBe(false);
-  });
-
-  it('une ligne hors budget est exclue', () => {
-    const d = started();
-    d.accounts.push({ id: 'ext', name: 'Externe', hue: 10, isDefault: false, openingBalance: 0, openingMonth: '2027-01', inBudget: false, archived: false, kind: 'courant', openingConfirmed: true });
-    d.months['2027-01'].lines.push(ln('x', 'var', 77, { name: 'Hors', accountId: 'ext' }));
-    const names = block(run(d, 'budget'), 'var').sections.flatMap(s => s.lines.map(l => l.name));
-    expect(names).not.toContain('Hors');
+    expect(block(v, 'var').sections.map(s => s.title)).toEqual(['Quotidien']);
+    expect(line(v, 'var', 'Sorties').values.slice(0, 4)).toEqual([null, 50, null, null]);
   });
 });
 
-describe('colonne Total / Moyenne (CA7, CA8)', () => {
-  it('CA7 : total = somme des mois renseignés, moyenne = total / nombre de mois renseignés', () => {
-    const r = row([100, null, 200, null, 300, null, null, null, null, null, null, null]);
-    expect(rowTotal(r, false)).toBe(600);
-    expect(rowTotal(r, true)).toBe(200);
-  });
+describe('reversements d’un compte d’épargne (RG9)', () => {
+  const linkedTo = (d: BudgetData, key: string, accountId: string) => {
+    for (const m of Object.values(d.months)) m.lines.find(l => l.key === key)!.linkedAccountId = accountId;
+  };
+  const transfer = (id: string, fromAccountId: string, toAccountId: string, amount: number, key: string) => ({ id, month: '2027-01', day: 5, label: id, amount, fromAccountId, toAccountId, targets: [{ kind: 'line' as const, key }] });
 
-  it('CA7 : sur une vraie année à 3 mois', () => {
-    const v = run(started(), 'real');
-    const r = block(v, 'rev');
-    expect(rowTotal(r, false)).toBe(9000);
-    expect(rowTotal(r, true)).toBe(3000);
-  });
-
-  it('CA8 : aucun mois renseigné : nul', () => {
-    const r = row(Array(12).fill(null));
-    expect(rowTotal(r, false)).toBeNull();
-    expect(rowTotal(r, true)).toBeNull();
-  });
-
-  it('reste à placer et taux : moyenne ; total investi : dernier mois renseigné (RG12)', () => {
-    const r = row([10, 20, 30, null], 'mean');
-    expect(rowTotal(r, false)).toBe(20);
-    expect(rowTotal(row([10, 20, 30, null], 'last'), false)).toBe(30);
-    expect(rowTotal(row([10, 20, 30, null], 'last'), true)).toBe(20);
-  });
-
-  it('année sans mois géré ou future : tout est nul, sans erreur', () => {
+  it('un reversement vers un transfert entre comptes, absent du tableau, n’est pas déduit', () => {
     const d = started();
-    const v = yearView(d, new Ledger(d, TODAY), 2030, 'real', TODAY);
-    expect(v.months.every(m => !m.shown)).toBe(true);
-    expect(rowTotal(v.summary.income, false)).toBeNull();
-    const empty = emptyData();
-    expect(() => yearView(empty, new Ledger(empty, TODAY), 2027, 'budget', TODAY)).not.toThrow();
+    d.accounts.push(account('A'), account('B'));
+    linkedTo(d, 'lt', 'A');
+    // A « transfert entre comptes »: a savings line paid by another account than the main one.
+    d.months['2027-01'].lines.push(ln('tr', 'epa', 0, { accountId: 'A', linkedAccountId: 'B' }));
+    const main = d.accounts.find(a => a.isDefault)!.id;
+    d.accountMovements = [transfer('in', main, 'A', 500, 'lt'), transfer('out', 'A', 'B', 200, 'tr')];
+    const v = run(d, 'real');
+    expect(block(v, 'epa').values[0]).toBe(500);
+    expect(line(v, 'epa', 'Épargne LT').values[0]).toBe(500);
+  });
+
+  /** Two lines of 300 and 200 on account A, and a third line on account B. */
+  const shared = (reversed: number) => {
+    const d = started();
+    d.accounts.push(account('A'), account('B'));
+    for (const m of Object.values(d.months)) m.lines.push(ln('lt2', 'epa', 0), ln('other', 'epa', 0));
+    linkedTo(d, 'lt', 'A');
+    linkedTo(d, 'lt2', 'A');
+    linkedTo(d, 'other', 'B');
+    const main = d.accounts.find(a => a.isDefault)!.id;
+    d.accountMovements = [transfer('a', main, 'A', 300, 'lt'), transfer('b', main, 'A', 200, 'lt2'), transfer('out', 'A', 'B', reversed, 'other')];
+    return run(d, 'real');
+  };
+  const amounts = (v: ReturnType<typeof run>) => ['Épargne LT', 'lt2', 'other'].map(n => line(v, 'epa', n).values[0]);
+
+  it('un compte partagé par deux lignes : le reversement est déduit une seule fois', () => {
+    const v = shared(100);
+    expect(amounts(v)).toEqual([200, 200, 100]);
+    expect(block(v, 'epa').values[0]).toBe(500);
+  });
+
+  it('un reversement plus grand que la première ligne continue sur la suivante', () => {
+    expect(amounts(shared(400))).toEqual([0, 100, 400]);
+    // More than what was received this month: the total still only moves by the reversal.
+    expect(amounts(shared(600))).toEqual([-100, 0, 600]);
+    expect(block(shared(600), 'epa').values[0]).toBe(500);
   });
 });
 
-describe('objectif de taux d’épargne (CA13, RG13)', () => {
-  it('le premier objectif de taux créé de l’année donne l’objectif', () => {
+describe('enveloppes supprimées', () => {
+  it('leurs allocations passées ont une ligne et comptent dans les totaux, Restant et soldes', () => {
     const d = started();
-    d.goals = [
-      { id: 'a', year: 2027, kind: 'amount', name: 'A', target: 5000, position: 0 },
-      { id: 'b', year: 2027, kind: 'rate', name: 'B', target: 60, position: 2 },
-      { id: 'c', year: 2027, kind: 'rate', name: 'C', target: 30, position: 1 },
-      { id: 'd', year: 2026, kind: 'rate', name: 'D', target: 10, position: 0 },
-    ];
-    expect(run(d, 'budget').rateTarget).toBe(30);
+    d.months['2027-01'].alloc.gone = 30;
+    d.months['2027-02'].alloc.gone = 10;
+    d.months['2027-02'].alloc.gone2 = 5;
+    const v = run(d, 'real');
+    const l = line(v, 'env', 'Enveloppes supprimées');
+    expect(l.values.slice(0, 4)).toEqual([30, 15, 0, null]);
+    expect(l.deleted).toBe(true);
+    expect(l.balance).toBeNull();
+    expect(block(v, 'env').values[0]).toBe(144);
+    expect(v.savings[0]).toBe(144);
+    expect(v.remaining.savings[0]).toBe(2570 - 673 - 100 - 202 - 144);
+    expect(v.closing[0]).toBe(180 + v.remaining.savings[0]!);
   });
 
-  it('sans objectif de taux : nul', () => {
-    expect(run(started(), 'budget').rateTarget).toBeNull();
+  it('pas de ligne sans allocation orpheline', () => {
+    expect(line(run(started(), 'budget'), 'env', 'Enveloppes supprimées')).toBeUndefined();
   });
 });
 
-describe('séries, cartes et camembert (RG19 à RG22, CA17, CA18, CA20, CA23)', () => {
-  const withPlanned = () => {
+describe('dépenses des enveloppes (RG66 à RG68)', () => {
+  const spend = (d: BudgetData, id: string, target: string, amount: number) => d.transactions.push({ id, month: '2027-01', day: 3, label: id, amount, type: 'env', target });
+
+  it('CA34 : les dépenses sont à côté des allocations, sans rien changer aux calculs', () => {
     const d = started();
-    d.planned.push(
-      { id: 'p1', year: 2027, month: 0, label: 'Voyage', amount: 100, envelopeId: 'vac' },
-      { id: 'p2', year: 2027, month: 1, label: 'Voyage', amount: 50, envelopeId: 'vac' },
-      { id: 'p3', year: 2026, month: 0, label: 'Ancien', amount: 999, envelopeId: 'vac' },
-    );
+    for (const m of Object.values(d.months)) m.alloc.vac = 50;
+    const before = run(d, 'real');
+    spend(d, 'e', 'vac', 20);
+    d.transactions.push({ id: 'back', month: '2027-01', day: 4, label: 'Remboursement', amount: 5, type: 'envin', target: 'vac' });
+    const v = run(d, 'real');
+    expect(line(v, 'env', 'Vacances').spent!.slice(0, 4)).toEqual([20, 0, 0, null]);
+    expect(block(v, 'env').spent![0]).toBe(20);
+    // Same amount as the recap of the cell.
+    expect(line(v, 'env', 'Vacances').spent![0]).toBe(yearCellEntries(d, '2027-01', 'env', '', 'Vacances')!.total);
+    expect([v.savings, v.remaining, v.opening, v.closing, block(v, 'env').values]).toEqual([before.savings, before.remaining, before.opening, before.closing, block(before, 'env').values]);
+  });
+
+  it('CA36 : les enveloppes supprimées, même sans allocation', () => {
+    const d = started();
+    spend(d, 'x', 'gone', 12);
+    const v = run(d, 'real');
+    expect(line(v, 'env', 'Enveloppes supprimées').spent![0]).toBe(12);
+    expect(line(v, 'env', 'Enveloppes supprimées').values[0]).toBe(0);
+    expect(block(v, 'env').spent![0]).toBe(12);
+  });
+});
+
+describe('une ligne renommée n’a qu’une rangée (RG70)', () => {
+  /** « LDDS » in January, « LDDS Travaux » in February and March, « LDDS » again in April: the same key and account all along. */
+  const renamed = () => {
+    const d = started();
+    d.accounts.push({ ...account('ldds'), openingBalance: 1000 });
+    for (const [m, name] of [['2027-01', 'LDDS'], ['2027-02', 'LDDS Travaux'], ['2027-03', 'LDDS Travaux'], ['2027-04', 'LDDS']] as const)
+      Object.assign(d.months[m].lines.find(l => l.key === 'lt')!, { name, linkedAccountId: 'ldds' });
+    return d;
+  };
+  const names = (v: ReturnType<typeof run>, id: YearBlockId) => block(v, id).sections.flatMap(s => s.lines.map(l => l.name));
+
+  it.each(['budget', 'real'] as const)('une seule rangée sous le nom le plus récent de l’année, avec tous ses mois (%s)', mode => {
+    const d = renamed();
+    const v = run(d, mode);
+    // The latest name of the year, even read in real mode where April is in the future.
+    expect(names(v, 'epa')).toEqual(['LDDS']);
+    if (mode === 'budget') expect(line(v, 'epa', 'LDDS').values.slice(0, 5)).toEqual([320, 320, 320, 320, null]);
+    const last = mode === 'budget' ? '2027-04' : TODAY;
+    expect(line(v, 'epa', 'LDDS').balance).toBe(estimatedBalance(d, new Ledger(d, TODAY), last, d.months[last].lines.find(l => l.key === 'lt')!)!.value);
+  });
+
+  it('la section la plus récente aussi', () => {
+    const d = started();
+    Object.assign(d.months['2027-04'].lines.find(l => l.key === 'cou')!, { section: 'Maison', name: 'Alimentation' });
+    const v = run(d, 'budget');
+    expect(block(v, 'var').sections.map(s => [s.title, s.lines.map(l => l.name)])).toEqual([['Maison', ['Alimentation']]]);
+    expect(line(v, 'var', 'Alimentation').values.slice(0, 4)).toEqual([290, 290, 290, 290]);
+  });
+
+  it('survol, clic et « Détails » retrouvent les opérations d’un mois sous l’ancien nom', () => {
+    const d = started();
+    d.months['2027-02'].lines.find(l => l.key === 'cou')!.name = 'Courses et maison';
+    d.transactions.push({ id: 't', month: '2027-02', day: 3, label: 'Marché', amount: 25, type: 'var', target: 'cou' });
+    expect(names(run(d, 'real'), 'var')).toEqual(['Courses']);
+    expect(yearCellEntries(d, '2027-02', 'var', 'Quotidien', 'Courses')).toMatchObject({ target: 'cou', total: 25 });
+    expect(yearLineDetails(d, 2027, 'var', 'Quotidien', 'Courses')).toContain('Marché');
+  });
+
+  it('même nom et clés différentes : toujours regroupées', () => {
+    const d = started();
+    d.months['2027-02'].lines = d.months['2027-02'].lines.map(l => (l.key === 'cou' ? { ...l, key: 'cou2' } : l));
+    d.transactions.push({ id: 't', month: '2027-02', day: 3, label: 'Marché', amount: 25, type: 'var', target: 'cou2' });
+    const v = run(d, 'budget');
+    expect(names(v, 'var')).toEqual(['Courses']);
+    expect(line(v, 'var', 'Courses').values.slice(0, 3)).toEqual([290, 290, 290]);
+    expect(yearCellEntries(d, '2027-02', 'var', 'Quotidien', 'Courses')!.target).toBe('cou2');
+  });
+
+  it('une nouvelle ligne qui reprend l’ancien nom d’une ligne renommée reste distincte', () => {
+    const d = started();
+    for (const m of ['2027-03', '2027-04']) {
+      d.months[m].lines.find(l => l.key === 'cou')!.name = 'Alimentation';
+      d.months[m].lines.push(ln('new', 'var', 40, { name: 'Courses', section: 'Quotidien' }));
+    }
+    const v = run(d, 'budget');
+    expect(names(v, 'var')).toEqual(['Alimentation', 'Courses']);
+    expect(line(v, 'var', 'Alimentation').values.slice(0, 4)).toEqual([290, 290, 290, 290]);
+    expect(line(v, 'var', 'Courses').values.slice(0, 4)).toEqual([null, null, 40, 40]);
+  });
+});
+
+describe('titre du mois en cours', () => {
+  it('non initialisé : « non init. » plutôt que « en cours »', () => {
+    const d = started();
+    expect(run(d, 'real').months[2].caption).toBe('en cours');
+    delete d.months[TODAY];
+    expect(run(d, 'real').months[2].caption).toBe('non init.');
+  });
+});
+
+describe('solde compte (RG25, CA12)', () => {
+  const linked = () => {
+    const d = started();
+    d.accounts.push({ ...account('liv'), openingBalance: 1000 }, account('pea', 'invest'));
+    for (const m of Object.values(d.months)) {
+      m.lines.find(l => l.key === 'lt')!.linkedAccountId = 'liv';
+      m.lines.find(l => l.key === 'etf')!.linkedAccountId = 'pea';
+    }
     return d;
   };
 
-  it('CA18 : les dépenses prévues forment un bloc dépliable, entre variables et épargnes', () => {
-    const v = run(withPlanned(), 'budget');
-    expect(v.blocks.map(b => b.id)).toEqual(['rev', 'cre', 'fix', 'var', 'pln', 'epa', 'env', 'inv']);
-    const pln = block(v, 'pln');
-    expect(pln.values.slice(0, 5)).toEqual([100, 50, 0, 0, null]);
-    expect(pln.sections[0].lines.map(l => l.name)).toEqual(['Voyage']);
-    expect(pln.sections[0].lines[0].values.slice(0, 3)).toEqual([100, 50, null]);
+  it.each(['budget', 'real'] as const)('mêmes valeurs qu’avant la refonte (%s) : lignes, blocs, enveloppes et total', mode => {
+    const d = linked();
+    const ledger = new Ledger(d, TODAY);
+    // Last month read before this spec: the last initialized one (budgeted), the current one (real).
+    const last = mode === 'budget' ? '2027-04' : TODAY;
+    const lt = d.months[last].lines.find(l => l.key === 'lt')!;
+    const v = run(d, mode);
+    expect(line(v, 'epa', 'Épargne LT').balance).toBe(estimatedBalance(d, ledger, last, lt)!.value);
+    expect(block(v, 'epa').balance).toBe(estimatedBalanceTotal(d, ledger, last, 'epa'));
+    expect(block(v, 'inv').balance).toBe(estimatedBalanceTotal(d, ledger, last, 'inv'));
+    const env = envelopeAccountTotal(d, ledger, 'vac', last)!.total;
+    expect(line(v, 'env', 'Vacances').balance).toBe(env);
+    expect(block(v, 'env').balance).toBe(env);
+    expect(v.balanceTotal).toBe(Math.round((block(v, 'epa').balance! + block(v, 'inv').balance! + env) * 100) / 100);
+    expect(block(v, 'rev').balance).toBeNull();
   });
 
-  it('les dépenses prévues sont les mêmes en réel, mois futurs exclus', () => {
-    const v = run(withPlanned(), 'real');
-    expect(block(v, 'pln').values.slice(0, 4)).toEqual([100, 50, 0, null]);
+  it('réel : le mois en cours non initialisé n’a pas de solde de compte, comme avant', () => {
+    const d = linked();
+    delete d.months[TODAY];
+    expect(block(run(d, 'real'), 'epa').balance).toBeNull();
   });
+});
 
-  it('CA17 / CA18 : cartes budgétées, dépenses prévues comprises', () => {
-    const k = run(withPlanned(), 'budget').kpis;
-    // 4 mois initialisés : revenus 3000, dépenses 200 + 900 + 300 par mois, prévues 150, épargne brute = épargnes + investissements + enveloppes.
-    expect(k.income).toBe(12000);
-    expect(k.incomeMean).toBe(3000);
-    expect(k.planned).toBe(150);
-    expect(k.expenses).toBe(4 * 1400 + 150);
-    const gross = monthSummary(started(), new Ledger(started(), TODAY), '2027-01').grossSavings;
-    expect(k.savings).toBe(4 * gross);
-    expect(k.savingsPct).toBe(Math.round(((4 * gross) / 12000) * 10000) / 100);
-    expect(k.left).toBe(12000 - k.expenses! - k.savings!);
-  });
-
-  it('CA17 : en réel, l’épargne est l’épargne réelle', () => {
+describe('opérations d’une cellule (RG26, RG28)', () => {
+  it('une enveloppe renvoie ses dépenses, l’épargne rien', () => {
     const d = started();
-    const v = run(d, 'real');
-    const s = monthSummary(d, new Ledger(d, TODAY), '2027-01');
-    expect(v.series.find(x => x.id === 'sav')!.values[0]).toBe(s.realSavings);
-    expect(v.kpis.income).toBe(9000);
-  });
-
-  it('CA20 : six parts, dans l’ordre, dont la somme vaut les revenus tant que le reste est positif', () => {
-    const v = run(withPlanned(), 'budget');
-    expect(v.pie.map(p => p.id)).toEqual(['cre', 'fix', 'var', 'pln', 'sav', 'left']);
-    expect(v.kpis.left!).toBeGreaterThanOrEqual(0);
-    expect(Math.round(v.pie.reduce((a, p) => a + p.amount, 0) * 100) / 100).toBe(v.kpis.income);
-    expect(v.pie.find(p => p.id === 'cre')!.pct).toBe(Math.round(((4 * 200) / 12000) * 10000) / 100);
-  });
-
-  it('une part négative est listée à 0', () => {
-    const d = started();
-    for (const l of d.months['2027-01'].lines) if (l.block === 'rev') l.budget = 0;
-    for (const m of ['2027-02', '2027-03', '2027-04']) for (const l of d.months[m].lines) if (l.block === 'rev') l.budget = 0;
-    const v = run(d, 'budget');
-    expect(v.kpis.left!).toBeLessThan(0);
-    expect(v.pie.find(p => p.id === 'left')).toMatchObject({ amount: 0, pct: 0 });
-  });
-
-  it('CA23 : sans mois renseigné, cartes nulles et camembert vide, sans erreur', () => {
-    const d = started();
-    const v = yearView(d, new Ledger(d, TODAY), 2030, 'budget', TODAY);
-    expect(v.hasData).toBe(false);
-    expect(Object.values(v.kpis).every(x => x === null)).toBe(true);
-    expect(v.pie).toEqual([]);
-    expect(v.series).toHaveLength(6);
-    expect(v.series.every(s => s.values.every(x => x === null))).toBe(true);
+    d.transactions.push({ id: 'e', month: '2027-01', day: 3, label: 'Hôtel', amount: 20, type: 'env', target: 'vac' });
+    expect(yearCellEntries(d, '2027-01', 'env', '', 'Vacances')).toMatchObject({ type: 'env', target: 'vac', count: 1, total: 20 });
+    expect(yearCellEntries(d, '2027-01', 'epa', 'Général', 'Épargne LT')).toBeNull();
   });
 });
 
