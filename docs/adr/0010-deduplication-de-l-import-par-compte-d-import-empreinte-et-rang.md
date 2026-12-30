@@ -1,6 +1,6 @@
 # 0010 — Déduplication de l'import par compte d'import, empreinte et rang
 
-- Statut : acceptée (validée par le développeur), complétée par [0013](0013-import-linxo-multi-comptes.md) pour l'import multi-comptes
+- Statut : acceptée (validée par le développeur), complétée par [0013](0013-import-linxo-multi-comptes.md) pour l'import multi-comptes, complétée par [0047](0047-origine-de-l-import-marquee-dans-l-empreinte.md) pour les relevés des banques
 - Date : 2026-10-23
 - Spec liée : [0013-import-csv-depenses](../specs/0013-import-csv-depenses.md)
 
