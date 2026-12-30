@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { AnalysisServices, StatementSource } from '../application/ports';
 import { Icon, type IconName } from './components/Icon';
 import { currentMonthKey, monthLabel, parseMonth } from '../domain/format';
@@ -355,18 +355,22 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
           />
           <div className="ctx-menu" style={{ left: menu.x, top: menu.y }}>
             <div className="ctx-title">{menu.title}</div>
-            {menu.items.map(it => (
-              <div
-                key={it.label}
-                className={`ctx-item${it.danger ? ' is-danger' : ''}`}
-                onClick={() => {
-                  it.onSelect();
-                  closeMenu();
-                }}
-              >
-                {it.danger && <Icon name="trash" size={15} />}
-                {it.label}
-              </div>
+            {menu.items.map((it, i) => (
+              <Fragment key={`${it.group ?? ''}:${i}`}>
+                {it.group && it.group !== menu.items[i - 1]?.group && <div className="popmenu-group">{it.group}</div>}
+                <div
+                  className={`ctx-item${it.danger ? ' is-danger' : ''}`}
+                  aria-current={it.active || undefined}
+                  onClick={() => {
+                    it.onSelect();
+                    closeMenu();
+                  }}
+                >
+                  {it.danger && <Icon name="trash" size={15} />}
+                  {it.label}
+                  {it.active && <span className="ctx-check"><Icon name="check" size={14} /></span>}
+                </div>
+              </Fragment>
             ))}
           </div>
         </>

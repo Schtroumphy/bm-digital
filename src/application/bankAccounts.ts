@@ -1,4 +1,4 @@
-import { accountIdOf, canLinkAccount, CASH_ACCOUNT_ID, fixedTransactionAccountId, isEnvelopeAccount, isKindFixed, isSavingsWithdrawalAllowed, mainAccount, nextBankHue } from '../domain/bank';
+import { accountIdOf, canLinkAccount, CASH_ACCOUNT_ID, fixedTransactionAccountId, isEnvelopeAccount, isKindFixed, isSavingsWithdrawalAllowed, kindOf, mainAccount, nextBankHue } from '../domain/bank';
 import { currentMonthKey } from '../domain/format';
 import { isMonthLocked } from '../domain/ledger';
 import { isCarryingBlock, isLineCarried } from '../domain/lineExpenses';
@@ -48,6 +48,18 @@ export function renameBankAccount(d: BudgetData, id: string, name: string): bool
 export function setBankAccountHue(d: BudgetData, id: string, hue: number) {
   const a = find(d, id);
   if (a) a.hue = hue;
+}
+
+/**
+ * Sets the emoji of a savings account; an empty value removes it (spec 0062, RG13, RG14). Refused for any other kind of account: an emoji chosen
+ * before the kind changed stays as it is (RG20).
+ */
+export function setBankAccountEmoji(d: BudgetData, id: string, emoji: string): boolean {
+  const a = find(d, id);
+  if (!a || kindOf(a) !== 'epargne') return false;
+  if (emoji) a.emoji = emoji;
+  else delete a.emoji;
+  return true;
 }
 
 /**

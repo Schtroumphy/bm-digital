@@ -271,6 +271,33 @@ export function describeBudgetRepositoryContract(name: string, makeStorage: () =
       expect((await open().load())!.months['2026-12']).not.toHaveProperty('cashPart');
     });
 
+    it('spec 0062 : la source d’une dépense prévue (enveloppe ou épargne) est conservée à l’identique (CA2, CA11)', async () => {
+      const repo = open();
+      const data = completeData();
+      data.planned.push({ id: 'p-sav', year: 2027, month: 7, label: 'Vacances', amount: 1400, envelopeId: '', savingsKey: 'e-vm' });
+      await repo.save(data);
+      const loaded = (await open().load())!;
+      expect(loaded.planned).toEqual(data.planned);
+      // Going back to an envelope leaves no trace of the line.
+      const item = data.planned.find(p => p.id === 'p-sav')!;
+      item.envelopeId = data.envelopes[0].id;
+      delete item.savingsKey;
+      await repo.save(data);
+      expect((await open().load())!.planned).toEqual(data.planned);
+    });
+
+    it('spec 0062 : l’emoji d’un compte est conservé, puis retiré (CA13)', async () => {
+      const repo = open();
+      const data = completeData();
+      const account = data.accounts[0];
+      account.emoji = '🌴';
+      await repo.save(data);
+      expect((await open().load())!.accounts).toEqual(data.accounts);
+      delete account.emoji;
+      await repo.save(data);
+      expect((await open().load())!.accounts).toEqual(data.accounts);
+    });
+
     it('spec 0026 : les ajustements du solde espèces d’une enveloppe sont conservés dans l’ordre, sans trace une fois supprimés (CA32)', async () => {
       const repo = open();
       const data = completeData();

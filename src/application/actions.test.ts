@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addLine, addTransaction, applyTemplate, createFirstMonth, deleteLine, deleteTransaction, deleteTransactions, duplicatePrevious, isSetupMonthAllowed, monthCsv, SAVINGS_SECTIONS, setEnvelopeAllocation, setupMonths, willReplaceMonth } from './actions';
+import { addLine, addTransaction, applyTemplate, createFirstMonth, deleteLine, deleteTransaction, deleteTransactions, duplicatePrevious, isSetupMonthAllowed, monthCsv, setEnvelopeAllocation, setupMonths, willReplaceMonth } from './actions';
+import { SAVINGS_SECTIONS } from '../domain/savingsPlan';
 import { addSuggested, emptyDraft, exampleDraft, parseDraft, setupSummary, updateRow, type IdFactory } from './setup';
 import { monthSummary } from '../domain/budget';
 import { emptyData } from '../domain/empty';
