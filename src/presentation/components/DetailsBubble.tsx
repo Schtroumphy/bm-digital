@@ -39,7 +39,7 @@ export function DetailsBubble({ title, text, rect, onClose }: { title: string; t
   const top = Math.max(8, rect.top);
   // Taller than the space left under the row: the body scrolls, the head stays.
   return createPortal(
-    <div ref={ref} className="details-bubble" style={{ left, top, width: BUBBLE_WIDTH, maxHeight: window.innerHeight - top - 8 }}>
+    <div ref={ref} className="details-bubble" role="dialog" aria-label={title} style={{ left, top, width: BUBBLE_WIDTH, maxHeight: window.innerHeight - top - 8 }}>
       <div className="details-bubble-head">
         <div className="popover-title">{title}</div>
         <div className="icon-btn" onClick={onClose}>
