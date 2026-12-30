@@ -12,6 +12,7 @@ import { budgetLockReason } from '../domain/movementLines';
 import { canAssociateTransfer, transferLinkHolds } from '../domain/accountTransfers';
 import type { BankAccount, BlockKey, BudgetData, Envelope, EnvHistory, Line, MonthKey, Transaction, TxType } from '../domain/types';
 import type { SetupDraft, SetupRow } from './setup';
+import { SAVINGS_SECTIONS } from '../domain/savingsPlan';
 
 function initMonth(d: BudgetData, m: MonthKey, lines: Line[], alloc: Record<string, number>) {
   d.months[m] = {
@@ -226,9 +227,6 @@ function lastIndexWhere<T>(items: T[], test: (item: T) => boolean): number {
   for (let i = items.length - 1; i >= 0; i--) if (test(items[i])) return i;
   return -1;
 }
-
-/** Sections of the savings block: the horizon of a savings line is its section. */
-export const SAVINGS_SECTIONS = { LT: 'Épargne long terme', MT: 'Épargne moyen terme' } as const;
 
 /**
  * Adds a line to a block. Without `targetSection`, it joins the section of the

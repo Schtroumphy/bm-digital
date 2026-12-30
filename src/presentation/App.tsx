@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { AnalysisServices, StatementSource } from '../application/ports';
 import { Icon, type IconName } from './components/Icon';
 import { currentMonthKey, monthLabel, parseMonth } from '../domain/format';
@@ -139,9 +139,16 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
     // First visit: a new simulation started from the budget model (RG20).
     if (s === 'simulation' && simDraft === null) setSimDraft(newSimulation('model', data, () => newId('sr')));
     setGoalNote(null);
+    setGoalsYear(undefined);
     setScreen(s);
     setEditing(null);
     setMonthMenu(false);
+  };
+  // Year the Objectifs screen opens on when reached from the Budget or the Accueil: the one of the displayed month (spec 0063, RG11).
+  const [goalsYear, setGoalsYear] = useState<number>();
+  const openGoals = (targetYear: number) => {
+    go('goals');
+    setGoalsYear(targetYear);
   };
   const openGoalsWithNote = (noteYear: number, text: string) => {
     go('goals');
@@ -298,11 +305,11 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
         {screen === 'dashboard' && (
           <DashboardScreen
             month={month}
-            onOpen={(t: DashboardTarget) => go(t)}
+            onOpen={(t: DashboardTarget) => (t === 'goals' ? openGoals(parseMonth(month).year) : go(t))}
             onOpenOperations={f => openOperations('dashboard', f)}
           />
         )}
-        {screen === 'budget' && <BudgetScreen month={month} onOpenGoals={() => go('goals')} onOpenOperations={f => openOperations('budget', f)} />}
+        {screen === 'budget' && <BudgetScreen month={month} onOpenGoals={openGoals} onOpenOperations={f => openOperations('budget', f)} />}
         {screen === 'dep' && <ExpensesScreen month={month} statementSource={statementSource} focus={focus} />}
         {screen === 'dep' && backTo && (
           <button type="button" className="fab-back" onClick={goBack}>
@@ -337,7 +344,7 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
             }}
           />
         )}
-        {screen === 'goals' && <GoalsScreen initialYear={goalNote?.year} note={goalNote?.text} onDismissNote={() => setGoalNote(null)} />}
+        {screen === 'goals' && <GoalsScreen initialYear={goalNote?.year ?? goalsYear} note={goalNote?.text} onDismissNote={() => setGoalNote(null)} />}
         {screen === 'bilan' && <BilanScreen analysis={analysis} onUseSuggestion={openGoalsWithNote} />}
         {screen === 'simulation' && simDraft && <SimulationScreen draft={simDraft} setDraft={setSimDraft} />}
         {screen === 'close' && <ClosingScreen year={year} />}
@@ -355,18 +362,22 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
           />
           <div className="ctx-menu" style={{ left: menu.x, top: menu.y }}>
             <div className="ctx-title">{menu.title}</div>
-            {menu.items.map(it => (
-              <div
-                key={it.label}
-                className={`ctx-item${it.danger ? ' is-danger' : ''}`}
-                onClick={() => {
-                  it.onSelect();
-                  closeMenu();
-                }}
-              >
-                {it.danger && <Icon name="trash" size={15} />}
-                {it.label}
-              </div>
+            {menu.items.map((it, i) => (
+              <Fragment key={`${it.group ?? ''}:${i}`}>
+                {it.group && it.group !== menu.items[i - 1]?.group && <div className="popmenu-group">{it.group}</div>}
+                <div
+                  className={`ctx-item${it.danger ? ' is-danger' : ''}`}
+                  aria-current={it.active || undefined}
+                  onClick={() => {
+                    it.onSelect();
+                    closeMenu();
+                  }}
+                >
+                  {it.danger && <Icon name="trash" size={15} />}
+                  {it.label}
+                  {it.active && <span className="ctx-check"><Icon name="check" size={14} /></span>}
+                </div>
+              </Fragment>
             ))}
           </div>
         </>

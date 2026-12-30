@@ -1,5 +1,5 @@
 import { withDefaultCategories } from '../domain/categories';
-import { clearManualActuals, migrateBankAccounts, migrateCashWithdrawals, migrateCheckAmounts, migrateEnvelopeOpeningCash, migrateGoals, migrateLineStatements, migrateMovementTargets } from '../domain/migrate';
+import { clearManualActuals, markEmergencyGoal, migrateBankAccounts, migrateCashWithdrawals, migrateCheckAmounts, migrateEnvelopeOpeningCash, migrateGoals, migrateLineStatements, migrateMovementTargets } from '../domain/migrate';
 import type { BudgetData } from '../domain/types';
 import type { BudgetRepository } from './ports';
 
@@ -17,8 +17,10 @@ export async function loadBudget(repository: BudgetRepository, initialData: () =
   // The old « Espèces » account is emptied into withdrawals and cash parts (spec 0037); the rewritten data is saved right away, like the goals.
   const withCash = migrateCashWithdrawals(base);
   const withGoals = migrateGoals(withCash);
+  // The migrated « Fonds de secours » goal receives the emergency mark once (spec 0063, RG4).
+  const withMark = markEmergencyGoal(withGoals);
   // The statements of the lines become statements of their dedicated account (spec 0041, RG24); those that cannot are counted, for a banner shown once.
-  const statements = migrateLineStatements(withGoals);
+  const statements = migrateLineStatements(withMark);
   // The default categories are created once, when the data have no list yet (spec 0046, RG2); saved right away like the other conversions.
   const withCategories = withDefaultCategories(statements.data);
   const loaded = { ...clearManualActuals(withCategories), unconverted: statements.unconverted };
@@ -26,8 +28,9 @@ export async function loadBudget(repository: BudgetRepository, initialData: () =
   const goalsMigrated = stored !== null && stored.settings.goalsMigrated !== true;
   const cashMigrated = withCash !== base;
   const targetsMigrated = retargeted !== start;
-  const statementsMigrated = statements.data !== withGoals;
+  const statementsMigrated = statements.data !== withMark;
+  const emergencyMarked = withMark !== withGoals;
   const categoriesCreated = stored !== null && withCategories !== statements.data;
-  if (loaded.cleared > 0 || goalsMigrated || cashMigrated || statementsMigrated || targetsMigrated || categoriesCreated) await repository.save(loaded.data).catch(() => undefined);
+  if (loaded.cleared > 0 || goalsMigrated || emergencyMarked || cashMigrated || statementsMigrated || targetsMigrated || categoriesCreated) await repository.save(loaded.data).catch(() => undefined);
   return loaded;
 }

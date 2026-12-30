@@ -1,6 +1,6 @@
 # 0032 — Objectifs par année et par type
 
-- Statut : implémentée
+- Statut : implémentée (RG7 et RG16 modifiées par la [spec 0063](0063-objectif-fonds-de-secours.md))
 - Date : 2026-10-28
 - Branche prévue : feat/objectifs_par_annee
 

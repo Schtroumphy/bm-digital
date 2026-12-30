@@ -1,6 +1,7 @@
 import { assignedToSavingsNet, lineTransferredNet } from './lineActuals';
 import { isLineInBudget, isOnMainAccount, isSavingsBlock, isTransactionInBudget } from './bank';
 import { addMonths, compareMonths, parseMonth, round2 } from './format';
+import { savingsFundedTransactions } from './savingsFunded';
 import { accounts, isYearClosed, Ledger, monthAlloc, monthLines } from './ledger';
 import type { BlockKey, BudgetData, Line, MonthKey } from './types';
 
@@ -204,7 +205,7 @@ export function monthSummary(d: BudgetData, ledger: Ledger, m: MonthKey): MonthS
   // Net spending of the envelopes: expenses minus the money that came back to them (spec 0036, RG6).
   const envelopeSpent = round2(sum(txs.filter(t => t.type === 'env').map(t => t.amount)) - sum(txs.filter(t => t.type === 'envin').map(t => t.amount)));
   const savingsOut = sum(txs.filter(t => t.type === 'epa').map(t => t.amount));
-  const fundedBySavings = sum(txs.filter(t => t.type === 'epd').map(t => t.amount));
+  const fundedBySavings = sum(savingsFundedTransactions(d, m).map(t => t.amount));
   const expensesReal = round2(blockTotals(lines, 'cre').actual + blockTotals(lines, 'fix').actual + blockTotals(lines, 'var').actual + fundedBySavings);
   const rate = (v: number) => (income ? (v / income) * 100 : 0);
   const grossSavings = round2(savings + allocSum);

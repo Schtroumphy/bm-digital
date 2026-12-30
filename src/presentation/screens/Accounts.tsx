@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccountDot } from '../components/AccountPicker';
 import { EditableAmount, EditableText } from '../components/Editable';
+import { EmojiPicker } from '../components/EmojiPicker';
 import { Icon } from '../components/Icon';
 import { PeriodBar } from '../components/PeriodBar';
 import { outOfPeriodReason } from '../components/EntryDate';
@@ -14,6 +15,7 @@ import {
   renameBankAccount,
   setBankAccountHue,
   setBankAccountInBudget,
+  setBankAccountEmoji,
   setBankAccountFavorite,
   setBankAccountJoint,
   setBankAccountKind,
@@ -22,7 +24,7 @@ import {
   unarchiveBankAccount,
 } from '../../application/bankAccounts';
 import { decideAccountKind, linkLineToAccount } from '../../application/accountKinds';
-import { SAVINGS_SECTIONS } from '../../application/actions';
+import { SAVINGS_SECTIONS } from '../../domain/savingsPlan';
 import { collidingLine, kindCandidates, kindMismatches } from '../../domain/accountKind';
 import { BANK_HUES, CASH_ACCOUNT_ID, isEnvelopeAccount, isKindFixed, kindOf, lineDisplayName } from '../../domain/bank';
 import { assignedOperations, assignedTotals } from '../../domain/assignedOperations';
@@ -31,6 +33,7 @@ import { movementsToCsv } from '../../domain/movementsCsv';
 import { budgetStart, fullDate, monthOfDate, periodOf } from '../../domain/periods';
 import { IN_BUDGET_HINT, OPENING_MESSAGE } from '../components/hints';
 import { openingCashRefusal, setEnvelopeOpeningCash } from '../../application/envelopes';
+import { envelopeLabel } from '../../domain/envelopeLabel';
 import { envelopeAccountTotal, envelopeCash, envelopesGroupTotals } from '../../domain/envelopeCash';
 import { money, monthLabel, round2 } from '../../domain/format';
 import { isMonthLocked, monthLines } from '../../domain/ledger';
@@ -176,7 +179,7 @@ export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; o
       <article key={a.id} className={`cpt-card${on ? ' is-on' : ''}`} style={a.archived ? { ...toneVars(a.hue), opacity: 0.6, filter: 'grayscale(1)' } : toneVars(a.hue)}>
         <div className="cpt-card-head">
           <span className="dot is-10" style={{ background: tone(a.hue).base }} />
-          <button className="cpt-open" aria-pressed={on} onClick={() => { setSelected(on ? null : a.id); setPanelTab('moves'); }}>{a.name}</button>
+          <button className="cpt-open" aria-pressed={on} onClick={() => { setSelected(on ? null : a.id); setPanelTab('moves'); }}>{envelopeLabel(a)}</button>
           {a.archived && <span className="cpt-tag">Clôturé</span>}
           <span className="cpt-tag">{tagOf(a, g)}</span>
           <button className={`cpt-fav${a.favorite ? ' is-on' : ''}`} aria-pressed={!!a.favorite} aria-label={a.favorite ? `Retirer ${a.name} des favoris` : `Ajouter ${a.name} aux favoris`} title={a.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'} onClick={() => update(d => void setBankAccountFavorite(d, a.id, !a.favorite))}>{a.favorite ? '★' : '☆'}</button>
@@ -246,7 +249,7 @@ export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; o
         <div className="panel kpi">
           <div className="kpi-label">Disponible sur les comptes courants</div>
           <div className="kpi-value">{money(totalOf(current))}</div>
-          <div className="muted is-small">Solde réel · {current.map(a => a.name).join(', ')}</div>
+          <div className="muted is-small">Solde réel · {current.map(envelopeLabel).join(', ')}</div>
         </div>
         <div className="panel kpi">
           <div className="kpi-label">Épargne et investissements</div>
@@ -331,6 +334,12 @@ export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; o
       <article key={a.id} className={`cpt-card${a.isDefault ? ' is-on' : ''}`} style={toneVars(a.hue)}>
         <div className="cpt-card-head">
           <span className="dot is-12 cpt-hue" role="button" aria-label="Changer la couleur" style={{ background: tone(a.hue).base }} onClick={() => setHueFor(hueFor === a.id ? null : a.id)} />
+          {/* Only a savings account chooses an emoji; one chosen before a change of kind stays displayed (spec 0062, RG20). */}
+          {kindOf(a) === 'epargne' ? (
+            <EmojiPicker name={a.name} emoji={a.emoji} onPick={emoji => update(d => void setBankAccountEmoji(d, a.id, emoji))} />
+          ) : (
+            a.emoji && <span>{a.emoji}</span>
+          )}
           <EditableText id={`an:${a.id}`} value={a.name} onCommit={name => update(d => void renameBankAccount(d, a.id, name))} className="ellipsis cpt-name" inputClassName="cell-input is-text" disabled={locked || fromEnvelope}>
             {a.name}
           </EditableText>
@@ -492,7 +501,7 @@ export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; o
             archived.map(a => (
               <div key={a.id} className="accounts-name" style={{ padding: '8px 22px' }}>
                 <AccountDot account={a} />
-                <span style={{ flex: 1 }}>{a.name}</span>
+                <span style={{ flex: 1 }}>{envelopeLabel(a)}</span>
                 {!isEnvelopeAccount(a) && <span className="btn-quiet" onClick={locked ? undefined : () => update(d => unarchiveBankAccount(d, a.id))}>Restaurer</span>}
               </div>
             ))}
@@ -515,7 +524,7 @@ export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; o
             <li key={a.id} className="cpt-recap" style={toneVars(a.hue)}>
               <div className="accounts-name">
                 <AccountDot account={a} />
-                <b className="ellipsis">{a.name}</b>
+                <b className="ellipsis">{envelopeLabel(a)}</b>
                 <span className="cpt-recap-tag">{tagOf(a, groupOf(a))}</span>
               </div>
               <div className="cpt-recap-grid">
@@ -560,7 +569,7 @@ export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; o
             return (
               <div key={c.accountId} className="accounts-row" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px' }}>
                 <AccountDot account={a} />
-                <b>{a.name}</b>
+                <b>{envelopeLabel(a)}</b>
                 <span className="muted" style={{ flex: 1 }}>
                   ligne « {c.lineName} » ({KIND_LABEL[kind]})
                   {c.taken && ' · déjà liée à un autre compte'}
@@ -664,7 +673,7 @@ function AccountPanel({ account, month, tab, setTab, onClose, onOpenOperations }
       <div className="drawer-head">
         <div className="drawer-title-row">
           <span className="dot is-12" style={{ background: tone(account.hue).base }} />
-          <b className="cpt-group-title" style={{ flex: 1 }}>{account.name}</b>
+          <b className="cpt-group-title" style={{ flex: 1 }}>{envelopeLabel(account)}</b>
           <span className="icon-btn" role="button" aria-label="Fermer le panneau" onClick={onClose}><Icon name="close" size={14} /></span>
         </div>
         <div className="cpt-panel-solde">

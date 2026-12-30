@@ -4,7 +4,7 @@ import { LinkedAccountPicker } from '../components/LinkedAccountPicker';
 import { PayModePicker } from '../components/PayModePicker';
 import { EditableAmount, EditableText } from '../components/Editable';
 import { goalHue, goalSummaryText } from '../components/goalStyle';
-import { currentYear, firstGoalOfKind, goalView, summaryGoals } from '../../domain/goals';
+import { emergencyState, summaryGoals } from '../../domain/goals';
 import { AnnotationAddModal } from '../components/AnnotationAddModal';
 import { AnnotationListModal, annotationsTooltip } from '../components/AnnotationListModal';
 import { useOperationAnnotation } from '../components/useOperationAnnotation';
@@ -23,7 +23,7 @@ import { renameEnvelope } from '../../application/envelopes';
 import { setLinePayment } from '../../application/payment';
 import { moveLine } from '../../application/lineOrder';
 import { useRowReorder } from '../components/useRowReorder';
-import { addLine, applyTemplate, deleteLine, duplicatePrevious, monthCsv, saveAsTemplate, SAVINGS_SECTIONS, updateLine } from '../../application/actions';
+import { addLine, applyTemplate, deleteLine, duplicatePrevious, monthCsv, saveAsTemplate, updateLine } from '../../application/actions';
 import { envelopeSplitRefusal, setEnvelopeSplit, type EnvelopeSplitRefusal } from '../../application/cash';
 import { envelopeCashPart } from '../../domain/cash';
 import { envelopeAllocationFigures } from '../../domain/envelopeAllocation';
@@ -32,6 +32,7 @@ import { accountIdOf, isAccountTransfer, isLineInBudget, isOnMainAccount } from 
 import { isoDate } from '../../domain/checkoff';
 import { budgetLockReason } from '../../domain/movementLines';
 import { envelopeFunding, leftLineKeys, lineTooltip, partiallyFundedLines, unfundedSpentLines } from '../../domain/comingUp';
+import { savingsAlerts, SAVINGS_SECTIONS } from '../../domain/savingsPlan';
 import { blockTotals, budgetLines, envelopeAlerts, estimatedBalance, estimatedBalanceTotal, lineGap, lineRemaining, lineHistory, monthSummary } from '../../domain/budget';
 import { addMonths, money, monthLabel, parseAmount, parseMonth, percent, rawNumber, round2 } from '../../domain/format';
 import { isMonthLocked, isYearClosed, monthAlloc, monthLines } from '../../domain/ledger';
@@ -41,6 +42,8 @@ import { ComingUpCard } from './ComingUpCard';
 import { newId, useStore } from '../state/store';
 import { useUi } from '../state/ui';
 import { envelopeLabel } from '../../domain/envelopeLabel';
+import { emergencyDraft } from '../../application/goals';
+import { NewGoalDrawer } from '../components/NewGoalDrawer';
 
 export const BLOCKS: Record<BlockKey, { title: string; icon: IconName; hue: number }> = {
   rev: { title: 'Revenus', icon: 'arrowDown', hue: HUE.rev },
@@ -117,7 +120,7 @@ export function BudgetActions({ month, onOpenTemplate }: { month: MonthKey; onOp
   );
 }
 
-export function BudgetScreen({ month, onOpenGoals, onOpenOperations }: { month: MonthKey; onOpenGoals: () => void; onOpenOperations: (f: OperationsFocus) => void }) {
+export function BudgetScreen({ month, onOpenGoals, onOpenOperations }: { month: MonthKey; onOpenGoals: (year: number) => void; onOpenOperations: (f: OperationsFocus) => void }) {
   const { data, ledger, update } = useStore();
   const uninit = !data.months[month]?.initialized;
   const locked = isMonthLocked(data, month);
@@ -148,10 +151,6 @@ export function BudgetScreen({ month, onOpenGoals, onOpenOperations }: { month: 
   }
   const reorder = reorderOn && !locked && !uninit;
   const leftKeys = highlightLeft && !uninit ? leftLineKeys(data, month, today) : undefined;
-  // « Fond de secours »: the first `amount` goal of the current year (spec 0032, Q2); nothing to show without one.
-  const emergencyGoal = firstGoalOfKind(data, 'amount');
-  const emergency = emergencyGoal ? goalView(data, ledger, emergencyGoal) : null;
-  const emergencyPct = emergency?.pct ?? 0;
   return (
     <>
       {uninit && (
@@ -174,7 +173,8 @@ export function BudgetScreen({ month, onOpenGoals, onOpenOperations }: { month: 
           {isYearClosed(data, parseMonth(month).year) ? `L’année ${parseMonth(month).year} est clôturée : ce mois est en lecture seule.` : 'Ce mois est clôturé : il est en lecture seule.'}
         </div>
       )}
-      <div className={uninit ? 'is-preview' : undefined}>
+      {/* A month not initialized is greyed and inert, except the goals (spec 0063): they belong to the year, and « Créer » must stay usable. */}
+      <div className={uninit ? 'budget-preview' : undefined}>
         <CashMonthBlock month={month}>
           <button type="button" role="switch" aria-checked={hideActual} className={`switch${hideActual ? ' is-on' : ''}`} onClick={toggleHideActual}>
             <span className="switch-track">
@@ -226,31 +226,14 @@ export function BudgetScreen({ month, onOpenGoals, onOpenOperations }: { month: 
           <Kpi label="Dépenses" hue={HUE.dep} value={money(s.expenses)} sub={'Réelles : ' + money(s.expensesReal)} />
           <Kpi label="Épargne budgétisée" hue={HUE.epa} value={money(s.grossSavings)} sub={'Réelle : ' + money(s.realSavings)} />
           <Kpi label="Taux d’épargne" hue={HUE.obj} value={percent(s.savingsRate)} sub={'Brut : ' + percent(s.grossSavingsRate)} />
-          <div className="panel kpi emergency">
-            <div className="emergency-head">
-              <span className="kpi-label">{emergency ? emergency.name : 'Fond de secours'}</span>
-              <span className="emergency-pct">{emergency ? percent(emergencyPct) : '—'}</span>
-            </div>
-            <div className="emergency-value">
-              {emergency ? (
-                <>
-                  {money(emergency.current)} <span>/ {money(emergency.target)}</span>
-                </>
-              ) : (
-                '—'
-              )}
-            </div>
-            <div className="progress is-obj">
-              <div style={{ width: `${Math.min(100, emergencyPct)}%` }} />
-            </div>
-          </div>
+          <EmergencyKpi year={parseMonth(month).year} onOpenGoals={onOpenGoals} />
         </div>
 
         <div className="budget-grid">
           <div className="budget-col">
             <BlockCard block="rev" month={month} locked={locked || uninit} today={today} hideActual={hideActual} reorder={reorder} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
             <BlockCard block="cre" month={month} locked={locked || uninit} today={today} hideActual={hideActual} reorder={reorder} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
-            <GoalsCard onOpenGoals={onOpenGoals} />
+            <GoalsCard year={parseMonth(month).year} onOpenGoals={onOpenGoals} />
           </div>
           <div className="budget-col">
             <BlockCard block="fix" month={month} locked={locked || uninit} today={today} hideActual={hideActual} reorder={reorder} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
@@ -345,6 +328,9 @@ function BlockCard({ block, month, locked, today, strip, hideActual, reorder, le
     return () => window.removeEventListener('keydown', onKey);
   }, [horizonOpen]);
   const meta = BLOCKS[block];
+  // Planned expenses of the month that a medium-term savings line cannot pay (spec 0062, RG6): shown on the savings block.
+  const { year, month: m0 } = parseMonth(month);
+  const shortOfSavings = block === 'epa' ? savingsAlerts(data, ledger, year, m0) : [];
   // Dedicated variable lines already spent on without a transfer to fund them: flagged in orange with an explanation.
   const unfunded = unfundedSpentLines(data, month);
   // Dedicated variable lines whose transfer sends less than their budget: flagged in blue.
@@ -399,12 +385,19 @@ function BlockCard({ block, month, locked, today, strip, hideActual, reorder, le
         </div>
         <div className="block-title">{meta.title}</div>
         <div style={{ flex: 1 }} />
+        {shortOfSavings.length > 0 && (
+          <div className="alert-pill">
+            <Icon name="alert" size={12} stroke={2.8} />
+            {shortOfSavings.length} {shortOfSavings.length > 1 ? 'alertes' : 'alerte'}
+          </div>
+        )}
         {strip && (
           <div className="block-strip" style={{ color: strip.color }}>
             {strip.label} {strip.value}
           </div>
         )}
       </div>
+      {shortOfSavings.length > 0 && <div className="alert-box">{shortOfSavings.map(a => `${a.name} : il manquera ~${money(a.missing)}`).join(' · ')}</div>}
       {isSplit && (
         <div className={`${gridClass} sav-groups`}>
           <span />
@@ -664,20 +657,66 @@ function BlockCard({ block, month, locked, today, strip, hideActual, reorder, le
   );
 }
 
-/** « Objectifs annuels » (spec 0032, RG16): the first 3 goals of the current year, by creation order, with the calculation of the Objectifs screen. */
-function GoalsCard({ onOpenGoals }: { onOpenGoals: () => void }) {
+/** « Fonds de secours » of the year of the displayed month (spec 0063): the marked goal, the offer to create it, or « — ». */
+function EmergencyKpi({ year, onOpenGoals }: { year: number; onOpenGoals: (year: number) => void }) {
   const { data, ledger } = useStore();
-  const year = currentYear();
-  const views = summaryGoals(data, ledger).map(view => ({ view, hue: goalHue(data, view.goal) }));
+  const [creating, setCreating] = useState(false);
+  const state = emergencyState(data, ledger, year);
+  const view = state.kind === 'goal' ? state.view : null;
+  const pct = view?.defined ? view.pct : null;
   return (
-    <div className="panel block" style={toneVars(HUE.obj)}>
+    <div className="panel kpi emergency">
+      <div className="emergency-head">
+        <span className="kpi-label">{view ? view.name : `Fonds de secours ${year}`}</span>
+        <span className="emergency-pct">{pct === null ? '—' : percent(pct)}</span>
+      </div>
+      {view?.defined && (
+        <>
+          <div className="emergency-value">
+            {money(view.current)} <span>/ {money(view.target)}</span>
+          </div>
+          <div className="progress is-obj">
+            <div style={{ width: `${view.pct}%` }} />
+          </div>
+        </>
+      )}
+      {view && !view.defined && (
+        <>
+          <div className="emergency-value">À définir</div>
+          <button type="button" className="btn-quiet is-discreet emergency-action" onClick={() => onOpenGoals(year)}>
+            Choisir les comptes
+          </button>
+        </>
+      )}
+      {state.kind === 'missing' && (
+        <>
+          <div className="emergency-value">
+            <span>Aucun objectif</span>
+          </div>
+          <button type="button" className="btn-quiet is-discreet emergency-action" onClick={() => setCreating(true)}>
+            <Icon name="plus" size={12} />
+            Créer l’objectif
+          </button>
+        </>
+      )}
+      {creating && state.kind === 'missing' && <NewGoalDrawer year={year} emergencyDraft={emergencyDraft(data, year)} onClose={() => setCreating(false)} />}
+    </div>
+  );
+}
+
+/** « Objectifs annuels » (spec 0032, RG16): the first 3 goals of the year of the displayed month (spec 0063, RG6), by creation order, with the calculation of the Objectifs screen. */
+function GoalsCard({ year, onOpenGoals }: { year: number; onOpenGoals: (year: number) => void }) {
+  const { data, ledger } = useStore();
+  const views = summaryGoals(data, ledger, year).map(view => ({ view, hue: goalHue(data, view.goal) }));
+  return (
+    <div className="panel block budget-goals" style={toneVars(HUE.obj)}>
       <div className="block-head">
         <div className="block-icon">
           <Icon name="goals" size={14} />
         </div>
         <div className="block-title">Objectifs annuels</div>
         <div style={{ flex: 1 }} />
-        <button type="button" className="btn-quiet is-discreet" onClick={onOpenGoals}>
+        <button type="button" className="btn-quiet is-discreet" onClick={() => onOpenGoals(year)}>
           Voir les objectifs
         </button>
       </div>

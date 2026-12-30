@@ -68,8 +68,8 @@ describe('année : plage et édition (RG9)', () => {
     const d = started();
     d.goals = [goal({ id: 'b', kind: 'rate', position: 2 }), goal({ id: 'a', kind: 'rate', position: 1 }), goal({ id: 'c', kind: 'rate', year: 2026, position: 0 })];
     expect(goalsOfYear(d, 2027).map(g => g.id)).toEqual(['a', 'b']);
-    expect(firstGoalOfKind(d, 'rate', TODAY)?.id).toBe('a');
-    expect(firstGoalOfKind(d, 'cap', TODAY)).toBeNull();
+    expect(firstGoalOfKind(d, 'rate', 2027)?.id).toBe('a');
+    expect(firstGoalOfKind(d, 'cap', 2027)).toBeNull();
   });
 });
 
@@ -294,9 +294,9 @@ describe('type D, épargné dans l’année (RG6)', () => {
 });
 
 describe('années passée et future (RG7)', () => {
-  it('année future : valeur 0, aucune courbe réelle, aucun plantage', () => {
+  it('année future : valeur 0 (hors montant de l’année suivante, spec 0063), aucune courbe réelle, aucun plantage', () => {
     const d = started();
-    for (const g of [goal({ kind: 'amount', year: 2028, accounts: ['livret'] }), goal({ kind: 'rate', year: 2028 }), goal({ kind: 'cap', year: 2028, scope: { kind: 'block', block: 'var' } }), goal({ kind: 'saved', year: 2028, accounts: ['livret'] })]) {
+    for (const g of [goal({ kind: 'amount', year: 2029, accounts: ['livret'] }), goal({ kind: 'rate', year: 2028 }), goal({ kind: 'cap', year: 2028, scope: { kind: 'block', block: 'var' } }), goal({ kind: 'saved', year: 2028, accounts: ['livret'] })]) {
       const v = view(d, g);
       expect([v.referenceMonth, v.current]).toEqual([null, 0]);
       expect(v.series.every(x => x === null)).toBe(true);
@@ -404,7 +404,7 @@ describe('cartes du Budget et de l’Accueil (RG16, CA14)', () => {
       goal({ id: 'b', kind: 'rate', position: 2 }),
     ];
     const l = new Ledger(d, TODAY);
-    const cards = summaryGoals(d, l, TODAY);
+    const cards = summaryGoals(d, l, 2027, TODAY);
     expect(cards.map(v => v.id)).toEqual(['a', 'b', 'c']);
     expect(cards[0]).toEqual(goalView(d, l, d.goals[1], TODAY));
   });
@@ -412,7 +412,7 @@ describe('cartes du Budget et de l’Accueil (RG16, CA14)', () => {
   it('aucun objectif dans l’année en cours : liste vide', () => {
     const d = started();
     d.goals = [goal({ kind: 'rate', year: 2028 })];
-    expect(summaryGoals(d, new Ledger(d, TODAY), TODAY)).toEqual([]);
+    expect(summaryGoals(d, new Ledger(d, TODAY), 2027, TODAY)).toEqual([]);
   });
 });
 
