@@ -272,7 +272,7 @@ input, button { font-family: inherit; }
 @keyframes details-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .details-bubble-head { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--hairline); }
 .details-bubble-head .popover-title { font-size: 14px; }
-.details-bubble-head .icon-btn { cursor: pointer; display: flex; padding: 4px; border-radius: 7px; opacity: 0.55; }
+.details-bubble-head .icon-btn { box-sizing: border-box; margin: 0; border: 0; background: none; cursor: pointer; display: flex; padding: 4px; border-radius: 7px; opacity: 0.55; }
 .details-bubble-head .icon-btn:hover { opacity: 1; background: var(--hairline); }
 .details-bubble-body { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; overscroll-behavior: contain; scrollbar-width: none; }
 .details-bubble-body::-webkit-scrollbar { display: none; }
@@ -285,6 +285,10 @@ input, button { font-family: inherit; }
 .details-row b.is-debit { color: oklch(0.52 0.18 25); }
 .details-line { color: var(--ink); }
 .details-section .details-row + .details-line { font-weight: 600; }
+/* Rich content of a bubble (spec 0064): a long label wraps and the amount stays on the right. */
+.details-row.is-group, .details-row.is-total { font-weight: 700; }
+.details-row.is-group span, .details-row.is-total span { color: var(--ink); }
+.details-row.is-entry span { min-width: 0; overflow-wrap: anywhere; }
 .popover-title { font-weight: 700; font-size: 12px; }
 .popover-row { display: flex; justify-content: space-between; }
 .popover-row span { color: rgba(32, 30, 29, 0.6); }
@@ -497,6 +501,10 @@ button.tab { border: 0; background: none; font: inherit; font-weight: 700; }
 .flow-cell.is-hero { background: oklch(0.965 0.03 300); border-radius: 12px; }
 .flow-label { font-size: 11px; font-weight: 600; color: rgba(32, 30, 29, 0.6); }
 .flow-value { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
+/* The clickable cell is a real <button> (keyboard access): reset its look to the one of the other cells. */
+button.flow-cell { display: flex; flex-direction: column; justify-content: flex-start; border-width: 0 1px 0 0; border-style: solid; border-color: rgba(32, 30, 29, 0.08); border-radius: 0; background: none; box-shadow: none; font: inherit; letter-spacing: inherit; color: inherit; text-align: left; cursor: pointer; }
+button.flow-cell:hover { background: rgba(32, 30, 29, 0.05); }
+button.flow-cell:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .flow-cell.is-hero .flow-value { font-size: 22px; color: var(--violet-ink); }
 .tx-head { display: flex; align-items: center; padding: 14px 22px 6px; font-weight: 700; }
 .tx-title { font-size: 15px; flex: 1; }
