@@ -3,6 +3,7 @@ import { defaultBankAccounts } from '../domain/bank';
 import { emptyData } from '../domain/empty';
 import { seedData } from '../domain/seed';
 import { moveLine } from './lineOrder';
+import { moveTemplateLine, templateLineZone } from './template';
 import type { BudgetData } from '../domain/types';
 import type { BudgetRepository } from './ports';
 
@@ -157,6 +158,19 @@ export function describeBudgetRepositoryContract(name: string, makeStorage: () =
       expect(swapped.months['2026-12'].lines.map(l => l.key)).not.toEqual(data.months['2026-12'].lines.map(l => l.key));
       await repo.save(swapped);
       expect(await open().load()).toEqual(swapped);
+    });
+
+    it('spec 0060 : un modèle réordonné est enregistré puis restitué dans le même ordre', async () => {
+      const repo = open();
+      const data = completeData();
+      await repo.save(data);
+      const moved = structuredClone(data);
+      const [first, second] = moved.template.lines;
+      const zone = templateLineZone(moved, second.key);
+      expect(zone.map(l => l.key)).toContain(first.key);
+      expect(moveTemplateLine(moved, second.key, 0)).toBe(true);
+      await repo.save(moved);
+      expect((await open().load())?.template.lines).toEqual(moved.template.lines);
     });
 
     it('spec 0047 : l’annotation d’une transaction et d’un mouvement est conservée à l’identique (retours à la ligne compris), puis retirée', async () => {

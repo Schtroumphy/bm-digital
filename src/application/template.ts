@@ -1,6 +1,7 @@
 import { round2 } from '../domain/format';
+import { moveInZone } from '../domain/ordering';
 import type { BlockKey, BudgetData, TemplateLine } from '../domain/types';
-import { CASH_ACCOUNT_ID, isEnvelopeAccount } from '../domain/bank';
+import { CASH_ACCOUNT_ID, isEnvelopeAccount, isLineInBudget } from '../domain/bank';
 import type { PaymentPatch } from './payment';
 
 /*
@@ -39,6 +40,36 @@ export function setTemplateLinePayment(d: BudgetData, key: string, patch: Paymen
   if (patch.payMode !== undefined) l.payMode = patch.payMode;
   if (patch.accountId === null) delete l.accountId;
   else if (patch.accountId !== undefined) l.accountId = patch.accountId;
+  return true;
+}
+
+/**
+ * True when the screen lists the line under the « Hors budget » sub-title of its block: variable lines paid from an account out of
+ * the budget, and savings or investment lines that are transfers between accounts (both left out of the totals).
+ */
+export const isInTemplateOffBudgetGroup = (d: BudgetData, l: TemplateLine): boolean =>
+  (l.block === 'var' || l.block === 'epa' || l.block === 'inv') && !isLineInBudget(d, { ...l, actual: null });
+
+/**
+ * The model lines a line can be swapped with, in display order (spec 0060, RG3): same block, same section, and same side of the
+ * « Hors budget » group. Empty for an unknown line.
+ */
+export function templateLineZone(d: BudgetData, key: string): TemplateLine[] {
+  const line = d.template.lines.find(l => l.key === key);
+  if (!line) return [];
+  const off = isInTemplateOffBudgetGroup(d, line);
+  return d.template.lines.filter(l => l.block === line.block && l.section === line.section && isInTemplateOffBudgetGroup(d, l) === off);
+}
+
+/**
+ * Moves a model line to `toIndex` (0 = first) among the lines of its zone. Only the order of the model changes.
+ * Refused (false) for an unknown line, a position outside the zone, or when nothing moves.
+ */
+export function moveTemplateLine(d: BudgetData, key: string, toIndex: number): boolean {
+  const inZone = new Set(templateLineZone(d, key).map(l => l.key));
+  const lines = moveInZone(d.template.lines, l => inZone.has(l.key), l => l.key === key, toIndex);
+  if (!lines) return false;
+  d.template.lines = lines;
   return true;
 }
 
