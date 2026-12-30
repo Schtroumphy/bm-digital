@@ -5,6 +5,7 @@ import { accountRealDetail, isoDate, shortDate, validateBalanceDate, balanceDate
 import { addMonths, money, monthLabel, monthName, parseMonth } from '../../domain/format';
 import { isMonthLocked, isYearClosed } from '../../domain/ledger';
 import { RELEVE_KINDS, canRegularise, releveCount, releveRows, type ReleveRow, type ReleveStatus } from '../../domain/releve';
+import { releveToCsv } from '../../domain/releveCsv';
 import type { MonthKey } from '../../domain/types';
 import { AccountDot } from '../components/AccountPicker';
 import { blockerItems, MonthCloseControl, type BlockerItem } from '../components/CloseMonth';
@@ -53,6 +54,15 @@ export function ReleveScreen({ month, onOpenBudget, onOpenMonth }: { month: Mont
     setFlash(accountId);
   };
   const yearClosed = isYearClosed(data, parseMonth(month).year);
+  const exportCsv = () => {
+    const csv = releveToCsv(rows, RELEVE_KINDS, st => STATUS[st].label);
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `releves-${month}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <>
@@ -94,6 +104,12 @@ export function ReleveScreen({ month, onOpenBudget, onOpenMonth }: { month: Mont
         {!uninit && (
           <div className="pill is-lg" style={{ background: 'oklch(0.95 0.05 150)', color: 'oklch(0.35 0.09 150)' }}>
             {count.ok} / {count.total} en règle
+          </div>
+        )}
+        {rows.length > 0 && (
+          <div className="btn-outline" onClick={exportCsv}>
+            <Icon name="download" size={15} />
+            Exporter CSV
           </div>
         )}
         <MonthCloseControl month={month} onRefused={() => setCloseAttempt(true)} onDone={() => setCloseAttempt(false)} />
