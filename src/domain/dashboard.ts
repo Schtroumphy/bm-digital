@@ -1,4 +1,5 @@
 import { blockTotals, budgetLines, envelopeAlerts, lineRemaining, monthSummary, variableRemaining, type MonthSummary } from './budget';
+import { savingsAlerts } from './savingsPlan';
 import { assignedOperations, assignedTotals, monthAssignedSummary, type AssignedSummary } from './assignedOperations';
 import { envelopeAccountAt, isAccountTransfer, isLineInBudget, kindOf, lineDisplayName } from './bank';
 import { periodTest } from './bankMovements';
@@ -111,7 +112,7 @@ export interface YearlyMonth {
   selected: boolean;
 }
 
-/** « Dépenses prévues sur l'année » (RG9): planned expenses of the chosen month's year, all envelopes together. */
+/** « Dépenses prévues sur l'année » (RG9): planned expenses of the chosen month's year, all sources together. */
 export interface DashboardYearly {
   year: number;
   months: YearlyMonth[];
@@ -119,11 +120,13 @@ export interface DashboardYearly {
   average: number;
 }
 
-/** An envelope whose planned expenses exceed what it can spend (same figures and wording as the Budget, RG10). */
+/** An envelope or a savings line whose planned expenses exceed what it can pay (same figures as the Budget, RG10; spec 0062, RG6). */
 export interface DashboardAlert {
-  envelopeId: string;
-  envelopeName: string;
-  /** The planned expense's label when there is only one, else the envelope's name. */
+  kind: 'envelope' | 'savings';
+  /** Envelope id, or savings line key. */
+  id: string;
+  sourceName: string;
+  /** The planned expense's label when there is only one, else the source's name. */
   label: string;
   planned: number;
   missing: number;
@@ -361,8 +364,9 @@ export function dashboardView(d: BudgetData, ledger: Ledger, month: MonthKey, to
 
   const alerts: DashboardAlert[] = envelopeAlerts(d, ledger, year, m0).flatMap(a => {
     const env = d.envelopes.find(e => e.id === a.envelopeId);
-    return env ? [{ envelopeId: env.id, envelopeName: envelopeLabel(env), label: a.labels.length === 1 ? a.labels[0] : envelopeLabel(env), planned: a.planned, missing: a.missing }] : [];
+    return env ? [{ kind: 'envelope', id: env.id, sourceName: envelopeLabel(env), label: a.labels.length === 1 ? a.labels[0] : envelopeLabel(env), planned: a.planned, missing: a.missing }] : [];
   });
+  for (const a of savingsAlerts(d, ledger, year, m0)) alerts.push({ kind: 'savings', id: a.key, sourceName: a.name, label: a.labels.length === 1 ? a.labels[0] : a.name, planned: a.planned, missing: a.missing });
   const all = monthTransfers(d, month, today);
   const transfers = all.filter(t => !t.done);
   const todo: DashboardTodo = {

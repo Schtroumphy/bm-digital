@@ -189,6 +189,7 @@ export type Database = {
           opening_confirmed: boolean | null
           joint: boolean | null
           favorite: boolean | null
+          emoji: string | null
           opening_month: string
           position: number
           user_id: string
@@ -206,6 +207,7 @@ export type Database = {
           opening_confirmed?: boolean | null
           joint?: boolean | null
           favorite?: boolean | null
+          emoji?: string | null
           opening_month: string
           position: number
           user_id?: string
@@ -223,6 +225,7 @@ export type Database = {
           opening_confirmed?: boolean | null
           joint?: boolean | null
           favorite?: boolean | null
+          emoji?: string | null
           opening_month?: string
           position?: number
           user_id?: string
@@ -675,6 +678,7 @@ export type Database = {
           label: string
           month: number
           position: number
+          savings_key: string | null
           user_id: string
           year: number
         }
@@ -685,6 +689,7 @@ export type Database = {
           label: string
           month: number
           position?: number
+          savings_key?: string | null
           user_id?: string
           year: number
         }
@@ -695,6 +700,7 @@ export type Database = {
           label?: string
           month?: number
           position?: number
+          savings_key?: string | null
           user_id?: string
           year?: number
         }

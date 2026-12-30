@@ -387,6 +387,10 @@ input, button { font-family: inherit; }
 .ctx-item:hover { background: rgba(32, 30, 29, 0.04); }
 .ctx-item.is-danger { color: oklch(0.5 0.17 25); }
 .ctx-item.is-danger:hover { background: oklch(0.96 0.03 25); }
+.ctx-menu { max-height: calc(100vh - 16px); overflow-y: auto; }
+.ctx-menu > .popmenu-group { margin-top: 4px; padding-top: 8px; }
+.ctx-title + .popmenu-group { margin-top: 0; border-top: 0; }
+.ctx-check { margin-left: auto; display: inline-flex; }
 
 /* ── enveloppes screen ─────────────────────────────────── */
 .env-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
@@ -542,6 +546,9 @@ button.tab { border: 0; background: none; font: inherit; font-weight: 700; }
 .plan-item:hover { background: rgba(32, 30, 29, 0.03); }
 .plan-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; cursor: pointer; }
 .plan-dot:hover { box-shadow: 0 0 0 3px rgba(32, 30, 29, 0.08); }
+/* A savings source is square, an envelope round (spec 0062). */
+.plan-dot.is-savings, .dot.is-square { border-radius: 2px; }
+.plan-missing { flex: none; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
 .plan-item > .plan-label, .plan-item > .edit-wrap { flex: 1; min-width: 0; }
 .plan-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; cursor: text; }
 .plan-amount { width: 84px; position: relative; flex: none; }

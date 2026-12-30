@@ -23,7 +23,7 @@ import { renameEnvelope } from '../../application/envelopes';
 import { setLinePayment } from '../../application/payment';
 import { moveLine } from '../../application/lineOrder';
 import { useRowReorder } from '../components/useRowReorder';
-import { addLine, applyTemplate, deleteLine, duplicatePrevious, monthCsv, saveAsTemplate, SAVINGS_SECTIONS, updateLine } from '../../application/actions';
+import { addLine, applyTemplate, deleteLine, duplicatePrevious, monthCsv, saveAsTemplate, updateLine } from '../../application/actions';
 import { envelopeSplitRefusal, setEnvelopeSplit, type EnvelopeSplitRefusal } from '../../application/cash';
 import { envelopeCashPart } from '../../domain/cash';
 import { envelopeAllocationFigures } from '../../domain/envelopeAllocation';
@@ -32,6 +32,7 @@ import { accountIdOf, isAccountTransfer, isLineInBudget, isOnMainAccount } from 
 import { isoDate } from '../../domain/checkoff';
 import { budgetLockReason } from '../../domain/movementLines';
 import { envelopeFunding, leftLineKeys, lineTooltip, partiallyFundedLines, unfundedSpentLines } from '../../domain/comingUp';
+import { savingsAlerts, SAVINGS_SECTIONS } from '../../domain/savingsPlan';
 import { blockTotals, budgetLines, envelopeAlerts, estimatedBalance, estimatedBalanceTotal, lineGap, lineRemaining, lineHistory, monthSummary } from '../../domain/budget';
 import { addMonths, money, monthLabel, parseAmount, parseMonth, percent, rawNumber, round2 } from '../../domain/format';
 import { isMonthLocked, isYearClosed, monthAlloc, monthLines } from '../../domain/ledger';
@@ -345,6 +346,9 @@ function BlockCard({ block, month, locked, today, strip, hideActual, reorder, le
     return () => window.removeEventListener('keydown', onKey);
   }, [horizonOpen]);
   const meta = BLOCKS[block];
+  // Planned expenses of the month that a medium-term savings line cannot pay (spec 0062, RG6): shown on the savings block.
+  const { year, month: m0 } = parseMonth(month);
+  const shortOfSavings = block === 'epa' ? savingsAlerts(data, ledger, year, m0) : [];
   // Dedicated variable lines already spent on without a transfer to fund them: flagged in orange with an explanation.
   const unfunded = unfundedSpentLines(data, month);
   // Dedicated variable lines whose transfer sends less than their budget: flagged in blue.
@@ -399,12 +403,19 @@ function BlockCard({ block, month, locked, today, strip, hideActual, reorder, le
         </div>
         <div className="block-title">{meta.title}</div>
         <div style={{ flex: 1 }} />
+        {shortOfSavings.length > 0 && (
+          <div className="alert-pill">
+            <Icon name="alert" size={12} stroke={2.8} />
+            {shortOfSavings.length} {shortOfSavings.length > 1 ? 'alertes' : 'alerte'}
+          </div>
+        )}
         {strip && (
           <div className="block-strip" style={{ color: strip.color }}>
             {strip.label} {strip.value}
           </div>
         )}
       </div>
+      {shortOfSavings.length > 0 && <div className="alert-box">{shortOfSavings.map(a => `${a.name} : il manquera ~${money(a.missing)}`).join(' · ')}</div>}
       {isSplit && (
         <div className={`${gridClass} sav-groups`}>
           <span />
