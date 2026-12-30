@@ -1,20 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createGoal, deleteGoal, GOAL_NAME_MAX, parseGoalName, parseGoalTarget, renameGoal, setGoalDue, setGoalTarget, toggleGoalAccount, validateGoalDraft, type GoalDraft, type GoalErrors } from '../../application/goals';
+import { deleteGoal, parseGoalName, parseGoalTarget, renameGoal, setEmergencyGoal, setGoalDue, setGoalTarget, toggleGoalAccount } from '../../application/goals';
 import { currentMonthKey, MONTH_SHORT, money, percent, rawNumber } from '../../domain/format';
-import { currentYear, expenseLines, goalsOfYear, goalView, goalYears, isGoalYearEditable, type GoalView } from '../../domain/goals';
-import { accounts } from '../../domain/ledger';
-import type { GoalKind, GoalScope } from '../../domain/types';
+import { currentYear, goalsOfYear, goalView, goalYears, isGoalYearEditable, type GoalView } from '../../domain/goals';
 import { formatGoalValue } from '../../domain/goalText';
 import { goalHue, goalIcon, STATUS_HUE } from '../components/goalStyle';
 import { Icon, type IconName } from '../components/Icon';
-import { BAD, GOOD, HUE, tone, toneVars } from '../components/tone';
-import { newId, useStore } from '../state/store';
+import { NewGoalDrawer } from '../components/NewGoalDrawer';
+import { BAD, GOOD, tone, toneVars } from '../components/tone';
+import { useStore } from '../state/store';
 
 const signed = (n: number) => (n >= 0 ? '+' : '−') + Math.abs(n).toFixed(1).replace('.', ',');
 const dueLabel = (iso: string) => `${+iso.slice(8, 10)} ${MONTH_SHORT[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
-
-const KIND_LABEL: Record<GoalKind, string> = { amount: 'Montant sur comptes', rate: 'Taux d’épargne', cap: 'Plafond de dépenses', saved: 'Épargné dans l’année' };
-const KINDS: GoalKind[] = ['amount', 'rate', 'cap', 'saved'];
 
 /** `initialYear` opens the screen on another year; `note` is a dismissible text from the Bilan (spec 0058, RG16): shown, never stored. */
 export function GoalsScreen({ initialYear, note, onDismissNote }: { initialYear?: number; note?: string | null; onDismissNote?: () => void }) {
@@ -127,6 +123,19 @@ function GoalCard({ view, hue, icon, editable }: { view: GoalView; hue: number; 
             }}
           />
           {sub}
+          {view.goal.emergency ? (
+            <span className="goal-card-emergency">
+              <Icon name="shield" size={12} />
+              Indicateur du Budget
+            </span>
+          ) : (
+            editable &&
+            view.kind === 'amount' && (
+              <button type="button" className="btn-quiet is-discreet" onClick={() => update(d => void setEmergencyGoal(d, view.id))}>
+                Utiliser comme fonds de secours
+              </button>
+            )
+          )}
         </div>
         <span className="goal-card-status">{view.status}</span>
         {editable && (
@@ -383,152 +392,6 @@ function DueField({ view, editable, onSet }: { view: GoalView; editable: boolean
       }}
       onBlur={submit}
     />
-  );
-}
-
-/** Creation panel (RG10): 1. type, 2. name, 3. target, 4. parameters of the kind, 5. due date (amount). Errors appear under their field and the panel stays open. */
-function NewGoalDrawer({ year, onClose }: { year: number; onClose: () => void }) {
-  const { data, update } = useStore();
-  const all = accounts(data);
-  const lines = expenseLines(data);
-  const [kind, setKind] = useState<GoalKind>('amount');
-  const [name, setName] = useState('');
-  const [target, setTarget] = useState('');
-  const [ticked, setTicked] = useState<string[]>([]);
-  const [due, setDue] = useState('');
-  const [scopeKind, setScopeKind] = useState<GoalScope['kind']>('line');
-  const [block, setBlock] = useState<'cre' | 'fix' | 'var'>('var');
-  const [section, setSection] = useState('');
-  const [lineKey, setLineKey] = useState('');
-  const [errors, setErrors] = useState<GoalErrors>({});
-
-  const sections = [...new Set(lines.filter(l => l.block === block && l.section).map(l => l.section))];
-  const scope: GoalScope | null = scopeKind === 'block' ? { kind: 'block', block } : scopeKind === 'section' ? (section ? { kind: 'section', block, section } : null) : lineKey ? { kind: 'line', key: lineKey } : null;
-  const pickKind = (k: GoalKind) => {
-    setKind(k);
-    // « Épargné dans l'année » counts every savings / investment line by default (RG6).
-    setTicked(k === 'saved' ? all.map(a => a.key) : []);
-    setErrors({});
-  };
-  const toggle = (key: string) => setTicked(t => (t.includes(key) ? t.filter(k => k !== key) : [...t, key]));
-  const draft: GoalDraft = { kind, name, target, accounts: ticked, scope, due };
-  const submit = () => {
-    const found = validateGoalDraft(draft);
-    setErrors(found);
-    if (Object.keys(found).length > 0) return;
-    update(d => void createGoal(d, year, draft, newId('goal')));
-    onClose();
-  };
-  const err = (f: keyof GoalErrors) => errors[f] && <div className="goal-card-error">{errors[f]}</div>;
-  const hue = kind === 'rate' ? HUE.cash : kind === 'cap' ? HUE.dep : kind === 'saved' ? HUE.epa : HUE.obj;
-  return (
-    <>
-      <div className="drawer-backdrop" onClick={onClose} />
-      <aside className="drawer" style={toneVars(hue)} role="dialog" aria-label="Nouvel objectif">
-        <div className="drawer-head">
-          <div className="drawer-title-row">
-            <div className="drawer-name">Nouvel objectif {year}</div>
-            <div style={{ flex: 1 }} />
-            <button type="button" className="btn-quiet" onClick={onClose} aria-label="Fermer">
-              <Icon name="close" size={14} />
-            </button>
-          </div>
-        </div>
-        <div className="drawer-body goal-form">
-          <div>
-            <span className="field-label">1. Type</span>
-            <div className="chips is-wrap">
-              {KINDS.map(k => (
-                <button key={k} type="button" className={`chip${k === kind ? ' is-on' : ''}`} onClick={() => pickKind(k)}>
-                  {KIND_LABEL[k]}
-                </button>
-              ))}
-            </div>
-          </div>
-          <label className="field-w">
-            <span className="field-label">2. Nom</span>
-            <input className="text-input" value={name} maxLength={GOAL_NAME_MAX + 20} onChange={e => setName(e.target.value)} aria-label="Nom" />
-            {err('name')}
-          </label>
-          <label className="field-w">
-            <span className="field-label">3. Cible {kind === 'rate' ? '(en %)' : kind === 'cap' ? '(plafond en €)' : '(en €)'}</span>
-            <input className="text-input is-amount" inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} aria-label="Cible" />
-            {err('target')}
-          </label>
-          {(kind === 'amount' || kind === 'saved') && (
-            <div>
-              <span className="field-label">4. {kind === 'amount' ? 'Comptes pris en compte' : 'Lignes prises en compte'}</span>
-              <div className="goal-card-chips">
-                {all.map(a => (
-                  <button key={a.key} type="button" className={`goal-chip${ticked.includes(a.key) ? ' is-on' : ''}`} aria-pressed={ticked.includes(a.key)} onClick={() => toggle(a.key)}>
-                    {ticked.includes(a.key) && <Icon name="check" size={11} stroke={3.4} />}
-                    <span>{a.name}</span>
-                  </button>
-                ))}
-              </div>
-              {err('params')}
-            </div>
-          )}
-          {kind === 'cap' && (
-            <div>
-              <span className="field-label">4. Périmètre surveillé</span>
-              <div className="chips">
-                {(['block', 'section', 'line'] as const).map(k => (
-                  <button key={k} type="button" className={`chip${k === scopeKind ? ' is-on' : ''}`} onClick={() => setScopeKind(k)}>
-                    {k === 'block' ? 'Un bloc' : k === 'section' ? 'Une section' : 'Une ligne'}
-                  </button>
-                ))}
-              </div>
-              {scopeKind !== 'line' && (
-                <select className="text-input goal-select" aria-label="Bloc" value={block} onChange={e => { setBlock(e.target.value as 'cre' | 'fix' | 'var'); setSection(''); }}>
-                  <option value="cre">Crédits</option>
-                  <option value="fix">Dépenses fixes</option>
-                  <option value="var">Dépenses variables</option>
-                </select>
-              )}
-              {scopeKind === 'section' && (
-                <select className="text-input goal-select" aria-label="Section" value={section} onChange={e => setSection(e.target.value)}>
-                  <option value="">Choisir une section…</option>
-                  {sections.map(sec => (
-                    <option key={sec} value={sec}>
-                      {sec}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {scopeKind === 'line' && (
-                <select className="text-input goal-select" aria-label="Ligne" value={lineKey} onChange={e => setLineKey(e.target.value)}>
-                  <option value="">Choisir une ligne…</option>
-                  {lines.map(l => (
-                    <option key={l.key} value={l.key}>
-                      {l.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {err('params')}
-            </div>
-          )}
-          {kind === 'amount' && (
-            <label className="field-w">
-              <span className="field-label">
-                5. Échéance <span className="field-optional">facultative</span>
-              </span>
-              <input className="text-input" type="date" value={due} onChange={e => setDue(e.target.value)} aria-label="Échéance" />
-              {err('due')}
-            </label>
-          )}
-          <div className="goal-form-actions">
-            <button type="button" className="btn-outline" onClick={onClose}>
-              Annuler
-            </button>
-            <button type="button" className="btn-dark" onClick={submit}>
-              Créer
-            </button>
-          </div>
-        </div>
-      </aside>
-    </>
   );
 }
 
