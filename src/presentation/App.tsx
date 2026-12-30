@@ -2,7 +2,9 @@ import { useState } from 'react';
 import type { AnalysisServices, StatementSource } from '../application/ports';
 import { Icon, type IconName } from './components/Icon';
 import { currentMonthKey, monthLabel, parseMonth } from '../domain/format';
+import { isoDate } from '../domain/checkoff';
 import { isMonthClosed, isMonthLocked, isYearClosed } from '../domain/ledger';
+import { monthOfDate } from '../domain/periods';
 import { useAuth } from './state/auth';
 import { newId, useStore } from './state/store';
 import { useUi } from './state/ui';
@@ -125,6 +127,8 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
   const [goalNote, setGoalNote] = useState<{ year: number; text: string } | null>(null);
 
   const idx = months.indexOf(month);
+  // The month whose period contains today (spec 0039), which may differ from the calendar month.
+  const currentMonth = monthOfDate(data, isoDate()) ?? currentMonthKey();
   // Simulation being edited (spec 0034, RG19): kept here so that changing tab does not lose it; never saved until « Enregistrer ».
   const [simDraft, setSimDraft] = useState<SimulationDraft | null>(null);
   // Filter handed to the Opérations tab when a real amount is clicked elsewhere; the tab reads it when it opens.
@@ -281,6 +285,18 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
                 </>
               )}
             </div>
+          )}
+          {!['prevAnn', 'yearView', 'close', 'setup', 'template', 'goals', 'simulation', 'bilan'].includes(screen) && month !== currentMonth && months.includes(currentMonth) && (
+            <button
+              type="button"
+              className="btn-outline picker-today"
+              onClick={() => {
+                setMonth(currentMonth);
+                setMonthMenu(false);
+              }}
+            >
+              Mois en cours
+            </button>
           )}
           {screen === 'budget' && isMonthClosed(data, month) && !isYearClosed(data, parseMonth(month).year) && (
             <span className="month-closed">
