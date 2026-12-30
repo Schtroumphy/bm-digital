@@ -12,7 +12,7 @@ const KINDS: GoalKind[] = ['amount', 'rate', 'cap', 'saved'];
 
 /**
  * Creation panel (spec 0032, RG10): 1. type, 2. name, 3. target, 4. parameters of the kind, 5. due date (amount). Errors appear under their field and
- * the panel stays open. With `emergencyDraft` (« Créer » of the Budget and the Accueil, spec 0062), the fields are prefilled and the goal is
+ * the panel stays open. With `emergencyDraft` (« Créer » of the Budget and the Accueil, spec 0063), the fields are prefilled and the goal is
  * necessarily an amount marked « fonds de secours » (RG14).
  */
 export function NewGoalDrawer({ year, emergencyDraft, onClose }: { year: number; emergencyDraft?: GoalDraft; onClose: () => void }) {

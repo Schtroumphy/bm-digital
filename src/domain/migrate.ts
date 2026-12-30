@@ -175,7 +175,7 @@ export function migrateGoals(d: BudgetData, today: MonthKey = currentMonthKey())
 }
 
 /**
- * Spec 0062, RG4: the « Fonds de secours » goal created by `migrateGoals` receives the mark once. Only a goal that was never marked (mark absent)
+ * Spec 0063, RG4: the « Fonds de secours » goal created by `migrateGoals` receives the mark once. Only a goal that was never marked (mark absent)
  * gets it: a mark moved elsewhere leaves `false`, and a deleted goal is not there, so loading again brings nothing back.
  * Pure: the data given is returned untouched when there is nothing to do.
  */

@@ -294,7 +294,7 @@ describe('type D, épargné dans l’année (RG6)', () => {
 });
 
 describe('années passée et future (RG7)', () => {
-  it('année future : valeur 0 (hors montant de l’année suivante, spec 0062), aucune courbe réelle, aucun plantage', () => {
+  it('année future : valeur 0 (hors montant de l’année suivante, spec 0063), aucune courbe réelle, aucun plantage', () => {
     const d = started();
     for (const g of [goal({ kind: 'amount', year: 2029, accounts: ['livret'] }), goal({ kind: 'rate', year: 2028 }), goal({ kind: 'cap', year: 2028, scope: { kind: 'block', block: 'var' } }), goal({ kind: 'saved', year: 2028, accounts: ['livret'] })]) {
       const v = view(d, g);

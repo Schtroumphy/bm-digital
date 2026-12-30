@@ -11,7 +11,7 @@ import { createGoal, deleteGoal, emergencyDraft, setEmergencyGoal } from './goal
 import { loadBudget } from './loadBudget';
 import type { BudgetRepository } from './ports';
 
-/* Spec 0062 : objectif « Fonds de secours » et indicateur du Budget. Date du jour : 30/12/2026. */
+/* Spec 0063 : objectif « Fonds de secours » et indicateur du Budget. Date du jour : 30/12/2026. */
 
 const TODAY = '2026-12';
 

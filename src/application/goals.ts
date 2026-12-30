@@ -51,7 +51,7 @@ export interface GoalDraft {
   scope: GoalScope | null;
   /** `amount`: optional due date `YYYY-MM-DD`, empty = none. */
   due: string;
-  /** `amount`: « C'est mon fonds de secours » (spec 0062, RG3). Ignored for the other kinds. */
+  /** `amount`: « C'est mon fonds de secours » (spec 0063, RG3). Ignored for the other kinds. */
   emergency?: boolean;
 }
 
@@ -62,7 +62,7 @@ function nextYearDate(date: string): string {
 }
 
 /**
- * Prefilled creation form of the « fonds de secours » of `year` (spec 0062, RG13): name, target and accounts of the one of the previous year;
+ * Prefilled creation form of the « fonds de secours » of `year` (spec 0063, RG13): name, target and accounts of the one of the previous year;
  * a due date within that year moves one year later, another one is kept. Without a previous one, only the name is filled.
  */
 export function emergencyDraft(d: BudgetData, year: number): GoalDraft {

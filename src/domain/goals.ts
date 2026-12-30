@@ -129,11 +129,11 @@ export function summaryGoals(d: BudgetData, ledger: Ledger, year: number, today:
 /** Default name of the « fonds de secours » goal. */
 export const EMERGENCY_NAME = 'Fonds de secours';
 
-/** The goal of a year marked « fonds de secours » (spec 0062, RG1); null when there is none: no other goal stands in for it (RG5). */
+/** The goal of a year marked « fonds de secours » (spec 0063, RG1); null when there is none: no other goal stands in for it (RG5). */
 export const emergencyGoalOf = (d: BudgetData, year: number): Goal | null => goalsOfYear(d, year).find(g => g.kind === 'amount' && g.emergency === true) ?? null;
 
 /**
- * What the « fonds de secours » indicator of the Budget and the Accueil shows for a displayed year (spec 0062): the marked goal, the offer to
+ * What the « fonds de secours » indicator of the Budget and the Accueil shows for a displayed year (spec 0063): the marked goal, the offer to
  * create it (current or next year, RG12), or nothing (past year without one, RG16, or beyond next year, RG9).
  */
 export type EmergencyState = { kind: 'goal'; year: number; view: GoalView } | { kind: 'missing'; year: number } | { kind: 'none'; year: number };
@@ -216,7 +216,7 @@ export function goalView(d: BudgetData, ledger: Ledger, goal: Goal, today: Month
   const refIdx = ref !== null && refInYear ? parseMonth(ref).month : -1;
   const isAccountKind = kind === 'amount' || kind === 'saved';
 
-  // Spec 0062, RG8: next year with no month started yet, an amount goal shows today's balances (last started month) instead of 0.
+  // Spec 0063, RG8: next year with no month started yet, an amount goal shows today's balances (last started month) instead of 0.
   const awaiting = kind === 'amount' && ref === null && year === currentYear(today) + 1;
   const valueMonth = awaiting ? referenceMonth(d, today) : ref;
 

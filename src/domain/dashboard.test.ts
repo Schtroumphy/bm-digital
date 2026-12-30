@@ -191,7 +191,7 @@ describe('à faire : alertes (CA7)', () => {
     const ledger = new Ledger(d, '2027-03');
     const expected = envelopeAlerts(d, ledger, 2027, 2);
     expect(expected).toHaveLength(1);
-    expect(todo(d).alerts).toEqual([{ envelopeId: 'vac', envelopeName: 'Vacances', label: 'Voyage', planned: 5000, missing: expected[0].missing }]);
+    expect(todo(d).alerts).toEqual([{ kind: 'envelope', id: 'vac', sourceName: 'Vacances', label: 'Voyage', planned: 5000, missing: expected[0].missing }]);
   });
 
   it('plusieurs dépenses prévues : le nom de l’enveloppe', () => {

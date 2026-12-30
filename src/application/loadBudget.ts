@@ -17,7 +17,7 @@ export async function loadBudget(repository: BudgetRepository, initialData: () =
   // The old « Espèces » account is emptied into withdrawals and cash parts (spec 0037); the rewritten data is saved right away, like the goals.
   const withCash = migrateCashWithdrawals(base);
   const withGoals = migrateGoals(withCash);
-  // The migrated « Fonds de secours » goal receives the emergency mark once (spec 0062, RG4).
+  // The migrated « Fonds de secours » goal receives the emergency mark once (spec 0063, RG4).
   const withMark = markEmergencyGoal(withGoals);
   // The statements of the lines become statements of their dedicated account (spec 0041, RG24); those that cannot are counted, for a banner shown once.
   const statements = migrateLineStatements(withMark);

@@ -300,6 +300,8 @@ export interface BankAccount {
   name: string;
   /** OKLCH hue of the account's dot. */
   hue: number;
+  /** Visual only, chosen for a savings account (spec 0062, RG13, RG19); absent = none. Kept if the account changes kind (RG20). */
+  emoji?: string;
   /** Exactly one account is the main one. */
   isDefault: boolean;
   /** Amount on the 1st day of `openingMonth`. */
@@ -339,7 +341,10 @@ export interface PlannedItem {
   month: number;
   label: string;
   amount: number;
+  /** Envelope that pays the expense; empty when it has none, or when a savings line pays it (`savingsKey`). */
   envelopeId: string;
+  /** Key of the medium-term savings line that pays the expense (spec 0062, RG1). Set = the source is this line and `envelopeId` is empty. */
+  savingsKey?: string;
 }
 
 export interface YearClose {
@@ -419,7 +424,7 @@ export interface Goal {
   /** `amount` and `saved` goals: keys of the `epa` / `inv` lines taken into account. */
   accounts?: string[];
   /**
-   * Spec 0062: « fonds de secours » mark of an `amount` goal, at most one `true` per year. `false` = the mark was given to another goal;
+   * Spec 0063: « fonds de secours » mark of an `amount` goal, at most one `true` per year. `false` = the mark was given to another goal;
    * absent = never marked. The difference keeps the loading step from marking the migrated goal again (RG4).
    */
   emergency?: boolean;

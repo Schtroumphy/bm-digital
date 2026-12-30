@@ -339,7 +339,12 @@ function TodoCard({ v, onOpen }: { v: DashboardView; onOpen: (t: DashboardTarget
       <div className="dash-tasks">
         {!t && <div className="dash-empty">{DASH}</div>}
         {t?.alerts.map(a => (
-          <TaskRow key={a.envelopeId} kind="alert" onClick={() => onOpen('env')} title={`${a.label} ${money(a.planned)} prévu, il manque ~${money(a.missing)}`} sub={`Enveloppe ${a.envelopeName} · prévu au budget annuel`} />
+          a.kind === 'envelope' ? (
+            <TaskRow key={a.id} kind="alert" onClick={() => onOpen('env')} title={`${a.label} ${money(a.planned)} prévu, il manque ~${money(a.missing)}`} sub={`Enveloppe ${a.sourceName} · prévu au budget annuel`} />
+          ) : (
+            // A savings line is read on the Budget screen (spec 0062, RG6).
+            <TaskRow key={a.id} kind="alert" onClick={() => onOpen('budget')} title={`${a.sourceName} : il manquera ~${money(a.missing)}`} sub={`Épargne moyen terme · ${money(a.planned)} prévu au budget annuel`} />
+          )
         ))}
         {t && t.transfers.length > 0 && (
           <TaskRow kind="transfer" onClick={() => onOpen('budget')} title={n(t.transfers.length, 'virement à effectuer', 'virements à effectuer')} sub={`${money(t.transfersTotal)} · ${t.transfersDone} / ${t.transfersAll} faits`} tip={t.transfers.map(x => `${x.name} · ${money(x.amount)}${x.day !== undefined ? ` · le ${x.day}` : ''}${x.late ? ' · en retard' : ''}`).join('\n')} />
@@ -353,7 +358,7 @@ function TodoCard({ v, onOpen }: { v: DashboardView; onOpen: (t: DashboardTarget
   );
 }
 
-/** « Fonds de secours » of the year of the chosen month (spec 0062): same states as the card of the Budget. */
+/** « Fonds de secours » of the year of the chosen month (spec 0063): same states as the card of the Budget. */
 function EmergencyInset({ state, onOpen }: { state: EmergencyState; onOpen: (t: DashboardTarget) => void }) {
   const { data } = useStore();
   const [creating, setCreating] = useState(false);
@@ -510,7 +515,7 @@ function SavingsCard({ v, onOpenOperations }: { v: DashboardView; onOpenOperatio
   );
 }
 
-/** « Objectifs annuels » (spec 0032, RG16): the first 3 goals of the year of the chosen month (spec 0062, RG7), same calculation as the Objectifs screen. */
+/** « Objectifs annuels » (spec 0032, RG16): the first 3 goals of the year of the chosen month (spec 0063, RG7), same calculation as the Objectifs screen. */
 function GoalsCard({ v, onOpen }: { v: DashboardView; onOpen: (t: DashboardTarget) => void }) {
   const { data } = useStore();
   return (

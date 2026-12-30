@@ -1,4 +1,5 @@
 import { blockTotals, budgetLines, envelopeAlerts, lineRemaining, monthSummary, variableRemaining, type MonthSummary } from './budget';
+import { savingsAlerts } from './savingsPlan';
 import { assignedOperations, assignedTotals, monthAssignedSummary, type AssignedSummary } from './assignedOperations';
 import { envelopeAccountAt, isAccountTransfer, isLineInBudget, kindOf, lineDisplayName } from './bank';
 import { periodTest } from './bankMovements';
@@ -111,7 +112,7 @@ export interface YearlyMonth {
   selected: boolean;
 }
 
-/** « Dépenses prévues sur l'année » (RG9): planned expenses of the chosen month's year, all envelopes together. */
+/** « Dépenses prévues sur l'année » (RG9): planned expenses of the chosen month's year, all sources together. */
 export interface DashboardYearly {
   year: number;
   months: YearlyMonth[];
@@ -119,11 +120,13 @@ export interface DashboardYearly {
   average: number;
 }
 
-/** An envelope whose planned expenses exceed what it can spend (same figures and wording as the Budget, RG10). */
+/** An envelope or a savings line whose planned expenses exceed what it can pay (same figures as the Budget, RG10; spec 0062, RG6). */
 export interface DashboardAlert {
-  envelopeId: string;
-  envelopeName: string;
-  /** The planned expense's label when there is only one, else the envelope's name. */
+  kind: 'envelope' | 'savings';
+  /** Envelope id, or savings line key. */
+  id: string;
+  sourceName: string;
+  /** The planned expense's label when there is only one, else the source's name. */
   label: string;
   planned: number;
   missing: number;
@@ -212,9 +215,9 @@ export interface DashboardView {
   wealth: DashboardWealth | null;
   /** Same reference month as `wealth`. */
   wealthEvolution: DashboardWealthEvolution | null;
-  /** « Fonds de secours » of the year of the chosen month (spec 0062, RG5, RG7). */
+  /** « Fonds de secours » of the year of the chosen month (spec 0063, RG5, RG7). */
   emergency: EmergencyState;
-  /** The first 3 goals of the year of the chosen month, by creation order, and that year (spec 0032, RG16; spec 0062, RG7). */
+  /** The first 3 goals of the year of the chosen month, by creation order, and that year (spec 0032, RG16; spec 0063, RG7). */
   goals: GoalView[];
   goalsYear: number;
   /** « Épargne » card (spec 0029): month movements of the savings and investment accounts, outside the figures above; null when the month is not initialized or there is no account to show. */
@@ -295,7 +298,7 @@ export function dashboardView(d: BudgetData, ledger: Ledger, month: MonthKey, to
   const notes = d.months[month]?.notes ?? [];
   const notesView: DashboardNotes = { items: notes, done: notes.filter(n => n.done).length };
 
-  // Wealth: reference month of the Objectifs screen (spec 0025), not the chosen month. Goals: the year of the chosen month (spec 0062).
+  // Wealth: reference month of the Objectifs screen (spec 0025), not the chosen month. Goals: the year of the chosen month (spec 0063).
   const ref = referenceMonth(d, todayMonth);
   const wealth = ref === null ? null : wealthAt(d, ledger, ref);
   // The evolution card follows the chosen month (the other wealth blocks keep the reference month).
@@ -359,8 +362,9 @@ export function dashboardView(d: BudgetData, ledger: Ledger, month: MonthKey, to
 
   const alerts: DashboardAlert[] = envelopeAlerts(d, ledger, year, m0).flatMap(a => {
     const env = d.envelopes.find(e => e.id === a.envelopeId);
-    return env ? [{ envelopeId: env.id, envelopeName: envelopeLabel(env), label: a.labels.length === 1 ? a.labels[0] : envelopeLabel(env), planned: a.planned, missing: a.missing }] : [];
+    return env ? [{ kind: 'envelope', id: env.id, sourceName: envelopeLabel(env), label: a.labels.length === 1 ? a.labels[0] : envelopeLabel(env), planned: a.planned, missing: a.missing }] : [];
   });
+  for (const a of savingsAlerts(d, ledger, year, m0)) alerts.push({ kind: 'savings', id: a.key, sourceName: a.name, label: a.labels.length === 1 ? a.labels[0] : a.name, planned: a.planned, missing: a.missing });
   const all = monthTransfers(d, month, today);
   const transfers = all.filter(t => !t.done);
   const todo: DashboardTodo = {

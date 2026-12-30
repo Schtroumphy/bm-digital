@@ -1,6 +1,6 @@
 # 0027 — Tableau de bord (Accueil)
 
-- Statut : validée (v2, d'après la maquette ; RG14 et RG15 modifiées par la [spec 0062](0062-objectif-fonds-de-secours.md))
+- Statut : validée (v2, d'après la maquette ; RG14 et RG15 modifiées par la [spec 0063](0063-objectif-fonds-de-secours.md))
 - Date : 2026-10-25
 - Branche prévue : feat/tableau_de_bord
 

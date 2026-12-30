@@ -62,7 +62,7 @@ export function toRows(d: BudgetData): TableRows {
       name: g.name,
       target: g.target,
       due: orNull(g.due),
-      // Spec 0062: null = never marked, false = mark moved to another goal.
+      // Spec 0063: null = never marked, false = mark moved to another goal.
       emergency: g.emergency ?? null,
       // Parameters of the kind: the ticked lines (`amount`, `saved`) or the scope of a ceiling (`cap`).
       params: compact({ accounts: g.accounts, scope: g.scope }),
@@ -91,6 +91,7 @@ export function toRows(d: BudgetData): TableRows {
       opening_confirmed: orNull(a.openingConfirmed),
       joint: orNull(a.joint),
       favorite: orNull(a.favorite),
+      emoji: orNull(a.emoji),
       position,
     }),
   );
@@ -268,7 +269,7 @@ export function toRows(d: BudgetData): TableRows {
   );
 
   d.planned.forEach((p, position) =>
-    rows.planned_items.push({ id: p.id, year: p.year, month: p.month, label: p.label, amount: p.amount, envelope_id: p.envelopeId, position }),
+    rows.planned_items.push({ id: p.id, year: p.year, month: p.month, label: p.label, amount: p.amount, envelope_id: p.envelopeId, savings_key: orNull(p.savingsKey), position }),
   );
 
   for (const [year, c] of Object.entries(d.closes)) {
@@ -378,6 +379,7 @@ export function fromRows(rows: ReadRows): BudgetData | null {
       openingConfirmed: orUndefined(r.opening_confirmed),
       joint: orUndefined(r.joint),
       favorite: orUndefined(r.favorite),
+      emoji: orUndefined(r.emoji),
     }),
   );
 
@@ -469,6 +471,7 @@ export function fromRows(rows: ReadRows): BudgetData | null {
     label: r.label,
     amount: r.amount,
     envelopeId: r.envelope_id,
+    savingsKey: orUndefined(r.savings_key),
   }));
 
   const categories: Category[] = byPosition(rows.categories).map(r => ({ id: r.id, name: r.name, hue: r.hue, ...(r.emoji ? { emoji: r.emoji } : {}) }));
