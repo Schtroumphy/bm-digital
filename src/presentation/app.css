@@ -138,6 +138,7 @@ input, button { font-family: inherit; }
   font-weight: 700; font-size: 13.5px; min-width: 120px; justify-content: center;
 }
 .picker-label.is-year { cursor: default; padding: 0 14px; min-width: 0; }
+.picker-today { font-size: 13px; white-space: nowrap; }
 .popmenu {
   position: absolute; background: #fff; border-radius: 12px; box-shadow: 0 12px 32px rgba(32, 30, 29, 0.16);
   border: 1px solid var(--hairline); padding: 5px; z-index: 60;
