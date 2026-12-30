@@ -81,7 +81,9 @@ input, button { font-family: inherit; }
   width: 78px; flex: none; border-right: 1px solid var(--hairline); background: #fff;
   position: sticky; top: 0; height: 100vh; align-self: flex-start; overflow-y: auto;
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 0;
+  scrollbar-width: none;
 }
+.sidebar::-webkit-scrollbar { display: none; }
 .brand {
   width: 44px; height: 44px; border-radius: 14px; margin-bottom: 14px;
   background: linear-gradient(135deg, oklch(0.62 0.17 300), oklch(0.5 0.18 270)); color: #fff;
@@ -1740,77 +1742,6 @@ button.tab { border: 0; background: none; font: inherit; font-weight: 700; }
 /* Virement reçu par une enveloppe (onglet Budget) */
 .env-funding-badge { align-self: flex-start; margin: 2px 0; padding: 0 6px; border: 0; border-radius: 99px; background: oklch(0.9 0.08 150); color: oklch(0.35 0.1 150); font: inherit; font-size: 10px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .env-funding-badge.is-partial { background: oklch(0.89 0.06 245); color: oklch(0.38 0.1 245); }
-
-/* Bilan annuel (spec 0058) */
-.bilan-bar { display: flex; align-items: center; gap: 12px; }
-.bilan-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.bilan-h { margin: 0; font-size: 14px; font-weight: 700; }
-.bilan-empty { padding: 40px 22px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.bilan-empty-title { font-size: 16px; font-weight: 700; }
-.bilan-wealth { display: grid; grid-template-columns: repeat(3, 1fr); }
-.bilan-card { padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; border-left: 1px solid var(--hairline); }
-.bilan-card:first-child { border-left: 0; }
-.bilan-big { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.bilan-big.is-unknown { font-size: 16px; color: var(--muted); font-weight: 600; }
-.bilan-pct { font-size: 14px; font-weight: 600; }
-.bilan-table-wrap { overflow: hidden; }
-.bilan-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.bilan-table th, .bilan-table td { padding: 7px 14px; text-align: left; border-top: 1px solid var(--hairline); }
-.bilan-table thead th { border-top: 0; font-size: 11.5px; font-weight: 600; color: var(--muted); }
-.bilan-table th.num, .bilan-table td.num { text-align: right; }
-.bilan-table tr.is-future td { color: rgba(32, 30, 29, 0.35); }
-.bilan-table tfoot th, .bilan-table tfoot td { font-weight: 700; }
-.bilan-split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-.bilan-goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
-.bilan-goal { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
-.bilan-goal-name { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bilan-facts { padding: 6px 16px; }
-.bilan-facts dl { margin: 0; }
-.bilan-fact { display: flex; gap: 16px; padding: 8px 0; border-top: 1px solid var(--hairline); }
-.bilan-fact:first-child { border-top: 0; }
-.bilan-fact dt { flex: none; width: 170px; color: var(--muted); font-weight: 600; }
-.bilan-fact dd { margin: 0; min-width: 0; }
-
-/* Bilan annuel, analyse IA (spec 0058, phase 2) */
-.bilan-analysis { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
-.bilan-analysis-bar { display: flex; align-items: center; gap: 12px; }
-.bilan-subh { margin: 4px 0 0; font-size: 13px; font-weight: 700; }
-
-/* Bilan annuel : graphiques et animation « en cours » (spec 0058, RG12, RG22 à RG24) */
-.bilan-chart-panel { padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; }
-.bilan-chart { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.bilan-chart-svg { width: 100%; max-width: 900px; height: auto; display: block; }
-.bilan-grid { stroke: var(--hairline); stroke-width: 1; }
-.bilan-axis { fill: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.bilan-label { fill: var(--ink); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.bilan-line { stroke: oklch(0.5 0.13 190); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-.bilan-dot { fill: #fff; stroke: oklch(0.5 0.13 190); stroke-width: 2; }
-.bilan-dot.is-end { fill: oklch(0.5 0.13 190); }
-.bilan-chart-note { font-size: 12px; }
-.bilan-cell circle { stroke-width: 2; }
-.bilan-cell.is-over circle { fill: oklch(0.54 0.18 25); stroke: oklch(0.54 0.18 25); }
-.bilan-cell.is-within circle { fill: #fff; stroke: oklch(0.5 0.12 150); }
-.bilan-cell.is-none circle { fill: none; stroke: var(--neutral-fill); stroke-dasharray: 4 3; }
-.bilan-cell-symbol { font-size: 18px; font-weight: 800; }
-.bilan-cell.is-over .bilan-cell-symbol { fill: #fff; }
-.bilan-cell.is-within .bilan-cell-symbol { fill: oklch(0.5 0.12 150); }
-.bilan-cell.is-none .bilan-cell-symbol { fill: var(--muted); }
-.bilan-marker { fill: var(--ink); font-size: 13px; font-weight: 700; }
-.bilan-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
-.bilan-legend b { color: var(--ink); }
-.bilan-chart-table summary { cursor: pointer; color: var(--muted); font-size: 12px; }
-.bilan-chart-table .bilan-table { max-width: 420px; margin-top: 6px; }
-.bilan-analysis-block { display: flex; flex-direction: column; gap: 4px; }
-.bilan-bullets { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; max-width: 900px; }
-.bilan-bullets li > span { display: block; margin-bottom: 4px; }
-.bilan-busy { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; }
-.bilan-dots { display: inline-flex; gap: 4px; }
-.bilan-dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: bilan-pulse 1.2s ease-in-out infinite; }
-.bilan-dots i:nth-child(2) { animation-delay: 0.2s; }
-.bilan-dots i:nth-child(3) { animation-delay: 0.4s; }
-@keyframes bilan-pulse { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
-/* Mouvement réduit : pas d'animation, trois points fixes ; le libellé « Génération en cours » reste lu. */
-@media (prefers-reduced-motion: reduce) { .bilan-dots i { animation: none; opacity: 0.7; } }
 
 /* ── Vue annuelle (spec 0060) ──────────────────────────── */
 .yv { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

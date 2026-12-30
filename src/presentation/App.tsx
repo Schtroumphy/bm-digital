@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AnalysisServices, StatementSource } from '../application/ports';
+import type { StatementSource } from '../application/ports';
 import { Icon, type IconName } from './components/Icon';
 import { currentMonthKey, monthLabel, parseMonth } from '../domain/format';
 import { isoDate } from '../domain/checkoff';
@@ -9,7 +9,6 @@ import { useAuth } from './state/auth';
 import { newId, useStore } from './state/store';
 import { useUi } from './state/ui';
 import { AccountsActions, AccountsScreen } from './screens/Accounts';
-import { BilanScreen } from './screens/Bilan';
 import { BudgetScreen, BudgetActions } from './screens/Budget';
 import { CategoriesScreen } from './screens/Categories';
 import { ClosingScreen } from './screens/Closing';
@@ -26,7 +25,7 @@ import { TemplateScreen } from './screens/Template';
 import { useSetupDraft } from './state/setupDraft';
 import { newSimulation, type SimulationDraft } from '../domain/simulation';
 
-export type Screen = 'dashboard' | 'budget' | 'dep' | 'env' | 'comptes' | 'releve' | 'prevAnn' | 'yearView' | 'template' | 'setup' | 'close' | 'goals' | 'simulation' | 'categories' | 'bilan';
+export type Screen = 'dashboard' | 'budget' | 'dep' | 'env' | 'comptes' | 'releve' | 'prevAnn' | 'yearView' | 'template' | 'setup' | 'close' | 'goals' | 'simulation' | 'categories';
 
 type NavItem = { id: Screen | 'invest'; label: string; icon: IconName; hue: number; soon?: boolean };
 
@@ -47,7 +46,6 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: 'yearView', label: 'Annuel', icon: 'barChart', hue: 190 },
       { id: 'categories', label: 'Analyse', icon: 'lineChart', hue: 300 },
-      { id: 'bilan', label: 'Bilan', icon: 'note', hue: 60 },
       { id: 'prevAnn', label: 'Prévisionnel', icon: 'calendar', hue: 20 },
       { id: 'simulation', label: 'Simulation', icon: 'flask', hue: 170 },
     ],
@@ -83,7 +81,6 @@ const TITLES: Record<Screen, string> = {
   goals: 'Objectifs',
   simulation: 'Simulation',
   categories: 'Catégories',
-  bilan: 'Bilan annuel',
 };
 
 const MONTH_KEY = 'budget-perso:month';
@@ -102,7 +99,7 @@ const saveMonth = (m: string) => {
   }
 };
 
-export function App({ statementSource, analysis }: { statementSource: StatementSource; analysis: AnalysisServices }) {
+export function App({ statementSource }: { statementSource: StatementSource }) {
   const { data, ledger, saveStatus, retrySave, clearedActuals, dismissClearedActuals, unconvertedStatements, dismissUnconvertedStatements } = useStore();
   const { user, signOut } = useAuth();
   const { setEditing, menu, closeMenu } = useUi();
@@ -123,8 +120,6 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
   };
   const [year, setYear] = useState(() => parseMonth(currentMonthKey()).year);
   const [monthMenu, setMonthMenu] = useState(false);
-  // Suggestion of the Bilan opened on the Objectifs screen (spec 0058, RG16): kept here, in memory only, until dismissed or another tab is opened.
-  const [goalNote, setGoalNote] = useState<{ year: number; text: string } | null>(null);
 
   const idx = months.indexOf(month);
   // The month whose period contains today (spec 0039), which may differ from the calendar month.
@@ -142,14 +137,9 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
     }
     // First visit: a new simulation started from the budget model (RG20).
     if (s === 'simulation' && simDraft === null) setSimDraft(newSimulation('model', data, () => newId('sr')));
-    setGoalNote(null);
     setScreen(s);
     setEditing(null);
     setMonthMenu(false);
-  };
-  const openGoalsWithNote = (noteYear: number, text: string) => {
-    go('goals');
-    setGoalNote({ year: noteYear, text });
   };
   const openOperations = (from: Screen, f: OperationsFocus, targetMonth?: string) => {
     const origin = { screen: from, month };
@@ -252,7 +242,7 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
                 <Icon name="chevronRight" />
               </button>
             </div>
-          ) : screen === 'setup' || screen === 'template' || screen === 'goals' || screen === 'simulation' || screen === 'bilan' ? null : (
+          ) : screen === 'setup' || screen === 'template' || screen === 'goals' || screen === 'simulation' ? null : (
             <div className="picker">
               <button className="picker-arrow" disabled={idx <= 0} onClick={() => setMonth(months[idx - 1])} aria-label="Mois précédent">
                 <Icon name="chevronLeft" />
@@ -286,7 +276,7 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
               )}
             </div>
           )}
-          {!['prevAnn', 'yearView', 'close', 'setup', 'template', 'goals', 'simulation', 'bilan'].includes(screen) && month !== currentMonth && months.includes(currentMonth) && (
+          {!['prevAnn', 'yearView', 'close', 'setup', 'template', 'goals', 'simulation'].includes(screen) && month !== currentMonth && months.includes(currentMonth) && (
             <button
               type="button"
               className="btn-outline picker-today"
@@ -353,8 +343,7 @@ export function App({ statementSource, analysis }: { statementSource: StatementS
             }}
           />
         )}
-        {screen === 'goals' && <GoalsScreen initialYear={goalNote?.year} note={goalNote?.text} onDismissNote={() => setGoalNote(null)} />}
-        {screen === 'bilan' && <BilanScreen analysis={analysis} onUseSuggestion={openGoalsWithNote} />}
+        {screen === 'goals' && <GoalsScreen />}
         {screen === 'simulation' && simDraft && <SimulationScreen draft={simDraft} setDraft={setSimDraft} />}
         {screen === 'close' && <ClosingScreen year={year} />}
       </main>
