@@ -12,16 +12,18 @@ import {
 } from '../../application/importFilters';
 import { linkableAccounts } from '../../application/accountLinks';
 import type { StatementSource } from '../../application/ports';
+import { hasReadableFile, mergeStatements, readFile, type StatementFile } from '../../application/statementFiles';
 import { bankAccount, isEnvelopeAccount } from '../../domain/bank';
 import { money, monthLabel, round2 } from '../../domain/format';
-import type { StatementReading } from '../../domain/statement';
+import { FORMAT_LABEL, type StatementFormat } from '../../domain/statement';
 import { isExpenseLineBlock } from '../../domain/lineExpenses';
 import { newId, useStore } from '../state/store';
 import { AccountLinks } from './AccountLinks';
 import { ImportRow, targetFrom } from './ImportRow';
+import { envelopeLabel } from '../../domain/envelopeLabel';
 
 /*
- * Assistant « Importer des dépenses » (spec 0013): 1. file, 2. preview (accounts to match, filters, corrections), 3. summary.
+ * Assistant « Importer des dépenses » (spec 0013; several files at once, spec 0059): 1. files, 2. preview (accounts to match, filters, corrections), 3. summary.
  * Everything is kept here, in this component's state, until « Importer »: closing it changes no data (RG25). The list
  * « Correspondances de comptes » replaces the page without unmounting the assistant, so nothing is lost when it is shown (RG42).
  */
@@ -39,10 +41,10 @@ const NATURE_CHOICES: LineNature[] = ['depense', 'retrait', 'interne', 'externe'
 
 export function ImportWizard({ source, onClose }: { source: StatementSource; onClose: () => void }) {
   const { data, update } = useStore();
-  const [reading, setReading] = useState<StatementReading | null>(null);
-  const [fileName, setFileName] = useState('');
+  const [files, setFiles] = useState<StatementFile[]>([]);
+  // All the readable files as one statement (spec 0059): what the preview is built from.
+  const reading = useMemo(() => mergeStatements(files), [files]);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [fileError, setFileError] = useState<string | null>(null);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [view, setView] = useState<'import' | 'links'>('import');
   // Filters (RG54), lines edited since the filters last changed (RG55), the last bulk action to undo (RG57) and its message.
@@ -92,24 +94,25 @@ export function ImportWizard({ source, onClose }: { source: StatementSource; onC
     setKept(new Set());
   };
 
-  const onFile = async (file: File | undefined) => {
-    if (!file) return;
-    setFileError(null);
+  const onFiles = async (chosen: FileList | null) => {
+    if (!chosen || chosen.length === 0) return;
+    const list = [...chosen];
     setLoading(true);
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      const contents = await Promise.all(
+        list.map(async file => {
+          try {
+            return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
+          } catch {
+            return { name: file.name, bytes: new Uint8Array() };
+          }
+        }),
+      );
       // Let the browser paint the loader before the (synchronous) parsing and preview computation block the thread.
       await new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-      const r = source.read(bytes);
-      if (r.fileError) {
-        setReading(null);
-        setPreview(null);
-        setFileError(r.fileError);
-        return;
-      }
-      setReading(r);
-      setFileName(file.name);
-      setPreview(prepareImport(data, r));
+      const read = contents.map(c => readFile(source, c.name, c.bytes));
+      setFiles(read);
+      setPreview(hasReadableFile(read) ? prepareImport(data, mergeStatements(read)) : null);
       resetFilters();
       resetSession();
       dropUndo();
@@ -117,16 +120,27 @@ export function ImportWizard({ source, onClose }: { source: StatementSource; onC
       setLoading(false);
     }
   };
-  // After an import, changing the file loses the session's totals: the user confirms first (RG81).
-  const askChangeFile = () => {
-    if (done.size > 0 && !window.confirm('Le cumul de la session sera perdu sans récapitulatif ; les lignes déjà importées restent enregistrées.')) return;
-    changeFile();
-  };
+  // After an import, starting over loses the session's totals: the user confirms first (RG81).
+  const keepsSession = () => done.size === 0 || window.confirm('Le cumul de la session sera perdu sans récapitulatif ; les lignes déjà importées restent enregistrées.');
   const changeFile = () => {
-    setReading(null);
+    setFiles([]);
     setPreview(null);
-    setFileError(null);
     resetFilters();
+    resetSession();
+    dropUndo();
+  };
+  const askChangeFile = () => {
+    if (keepsSession()) changeFile();
+  };
+  // Another bank for one file: it is read again and the preview redone; the corrections of the other files are kept (spec 0059, RG2).
+  const changeFormat = (index: number, format: StatementFormat) => {
+    if (!keepsSession()) return;
+    const next = files.map((f, i) => (i === index ? readFile(source, f.name, f.bytes, format) : f));
+    const redone = hasReadableFile(next) ? prepareImport(data, mergeStatements(next), preview?.choices, preview?.lines) : null;
+    setFiles(next);
+    setPreview(redone);
+    setFilters(f => (redone ? pruneFilters(f, redone.lines) : emptyFilters()));
+    setKept(new Set());
     resetSession();
     dropUndo();
   };
@@ -138,7 +152,7 @@ export function ImportWizard({ source, onClose }: { source: StatementSource; onC
   };
   // A match chosen in the banner: the lines of that account are redone, the other corrections kept. Nothing is saved yet (RG25).
   const choosePair = (pairKey: string, accountId: string | null) => {
-    if (!reading || !preview) return;
+    if (!preview) return;
     const next = choosePairAccount(data, reading, preview, pairKey, accountId);
     setPreview(next);
     setFilters(f => pruneFilters(f, next.lines));
@@ -160,7 +174,7 @@ export function ImportWizard({ source, onClose }: { source: StatementSource; onC
   }, [view]);
   // Back to the import: the preview is redone only if a match changed in the list (RG43); the filters keep what still exists (RG54).
   const backToImport = () => {
-    if (reading && preview && linksAtOpen.current !== JSON.stringify(data.importAccountLinks ?? [])) {
+    if (preview && linksAtOpen.current !== JSON.stringify(data.importAccountLinks ?? [])) {
       const next = refreshPreview(data, reading, preview);
       setPreview(next);
       setFilters(f => pruneFilters(f, next.lines));
@@ -183,7 +197,7 @@ export function ImportWizard({ source, onClose }: { source: StatementSource; onC
 
   // Closing asks nothing when everything the user did is written; corrections not imported are lost, so they are confirmed (RG79).
   const closeAssistant = () => {
-    if (preview && reading && !summary) {
+    if (preview && !summary) {
       const ask = done.size === 0 || hasPendingCorrections(data, reading, preview, done);
       if (ask && !window.confirm(done.size > 0 ? ABANDON_KEEP : ABANDON)) return;
     }
@@ -193,7 +207,7 @@ export function ImportWizard({ source, onClose }: { source: StatementSource; onC
   // One batch: the lines are written and marked « Importée » at the same time, then the preview is redone from the new data (RG75, RG77).
   // The batch runs on a copy first, only to know what it writes and to redo the preview; the real change is made by the store.
   const importLines = (ids: ReadonlySet<string>) => {
-    if (!preview || !reading || busy.current || ids.size === 0) return;
+    if (!preview || busy.current || ids.size === 0) return;
     busy.current = true;
     setImporting(true);
     const options = { ids, done, marked };
@@ -228,7 +242,7 @@ export function ImportWizard({ source, onClose }: { source: StatementSource; onC
 
   const steps = (
     <ol className="import-steps" aria-label="Étapes de l’import">
-      {['Fichier', 'Aperçu', 'Récapitulatif'].map((label, i) => {
+      {['Fichiers', 'Aperçu', 'Récapitulatif'].map((label, i) => {
         const current = summary ? 2 : preview ? 1 : 0;
         return (
           <li key={label} className={i === current ? 'is-current' : i < current ? 'is-done' : ''} aria-current={i === current ? 'step' : undefined}>
@@ -311,7 +325,7 @@ export function ImportWizard({ source, onClose }: { source: StatementSource; onC
                 changeFile();
               }}
             >
-              Importer un autre fichier
+              Importer d’autres fichiers
             </button>
           </div>
         </div>
@@ -331,17 +345,19 @@ export function ImportWizard({ source, onClose }: { source: StatementSource; onC
         {!preview && loading && (
           <div className="import-step import-empty import-loading" role="status" aria-live="polite">
             <span className="import-spinner" aria-hidden="true" />
-            <b>Analyse du fichier en cours…</b>
+            <b>Analyse des fichiers en cours…</b>
             <div className="muted is-small">Lecture des lignes et rapprochement avec vos données.</div>
           </div>
         )}
         {!preview && !loading && (
-          <div className="import-step import-empty">
-            <b>Choisissez l’export Linxo (.csv, .tsv)</b>
-            <input type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" onChange={e => void onFile(e.target.files?.[0])} />
-            <div className="muted is-small">Les comptes sont rattachés au premier import.</div>
-            {fileError && <div className="alert-box">{fileError}</div>}
-          </div>
+          <>
+            {files.length > 0 && <FileSummary files={files} onFormat={changeFormat} />}
+            <div className="import-step import-empty">
+              <b>Choisissez vos relevés (Crédit Agricole, BoursoBank, Linxo)</b>
+              <input type="file" multiple accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" onChange={e => void onFiles(e.target.files)} />
+              <div className="muted is-small">Vous pouvez en sélectionner plusieurs. Les comptes sont rattachés au premier import.</div>
+            </div>
+          </>
         )}
         {preview && counts && (
           <PreviewPane
@@ -374,7 +390,8 @@ export function ImportWizard({ source, onClose }: { source: StatementSource; onC
             onImport={importLines}
             onFinish={finish}
             months={months}
-            fileName={fileName}
+            files={files}
+            onFormat={changeFormat}
             filters={filters}
             kept={kept}
             undo={undo}
@@ -423,7 +440,8 @@ interface PaneProps {
   onImport: (ids: ReadonlySet<string>) => void;
   onFinish: () => void;
   months: string[];
-  fileName: string;
+  files: StatementFile[];
+  onFormat: (index: number, format: StatementFormat) => void;
   filters: PreviewFilters;
   kept: Set<string>;
   undo: PreviewLine[] | null;
@@ -470,12 +488,10 @@ function PreviewPane(p: PaneProps) {
 
   return (
     <>
-      <div className="import-file">
-        <span>
-          Fichier : <b>{p.fileName}</b> · {preview.lines.length + preview.skipped} lignes
-        </span>
+      <FileSummary files={p.files} onFormat={p.onFormat} />
+      <div className="import-actions">
         <button type="button" className="btn-quiet" onClick={p.onChangeFile}>
-          Changer de fichier
+          Changer les fichiers
         </button>
       </div>
 
@@ -528,17 +544,17 @@ function PreviewPane(p: PaneProps) {
       <div className="import-head-line">
         <b>Aperçu</b>
         <span className="muted">
-          {preview.lines.length} lignes · {counts.duplicates} déjà importées · {counts.incomes} entrées d’argent{counts.incomes > 0 ? ` (${money(incomeTotal, true)})` : ''} · {preview.skipped} lignes de comptes ignorés · {counts.incomplete} à compléter · {preview.errors.length} erreurs
+          {preview.lines.length} lignes · {counts.duplicates} déjà importées · {counts.existing} doublons · {counts.incomes} entrées d’argent{counts.incomes > 0 ? ` (${money(incomeTotal, true)})` : ''} · {preview.skipped} lignes de comptes ignorés · {counts.incomplete} à compléter · {preview.errors.length} erreurs
         </span>
       </div>
       {preview.errors.map(e => (
-        <div key={e.record} className="alert-box">
-          Enregistrement {e.record} : {e.reason}, non importé.
+        <div key={`${e.file} ${e.record}`} className="alert-box">
+          {e.file}, opération {e.record} : {e.reason}, non importée.
         </div>
       ))}
 
       {preview.lines.length === 0 ? (
-        <div className="empty">Aucune dépense à importer dans ce fichier.</div>
+        <div className="empty">Aucune dépense à importer dans ces fichiers.</div>
       ) : (
         <>
           <div className="import-filters">
@@ -587,11 +603,13 @@ function PreviewPane(p: PaneProps) {
           </div>
 
           {(() => {
-            const groups = grouped
+            // One list sorted by date, all accounts together (spec 0059). The accounts keep their summary and « traité » above it (spec 0013, RG71, RG72).
+            const accounts = grouped
               ? preview.pairs.filter(x => (collapsed(x.key) ? filters.accounts.length === 0 || filters.accounts.includes(x.key) : shown.some(l => l.pairKey === x.key)))
-              : [null];
+              : [];
+            const rows = shown.filter(l => !grouped || !collapsed(l.pairKey));
             const allTreated = grouped && preview.pairs.filter(x => preview.lines.some(l => l.pairKey === x.key)).every(x => isTreated(x.key));
-            if (shown.length === 0 && (!grouped || groups.length === 0)) {
+            if (shown.length === 0 && accounts.length === 0) {
               return filterOn ? (
                 <div className="empty">
                   Aucune ligne ne correspond aux filtres.{' '}
@@ -620,9 +638,50 @@ function PreviewPane(p: PaneProps) {
                     </button>
                   </div>
                 )}
+                {accounts.map(pair => {
+                  const all = preview.lines.filter(l => l.pairKey === pair.key);
+                  const debits = all.filter(l => !isIncome(l));
+                  const incomes = all.filter(isIncome);
+                  const account = bankAccount(data, all.find(l => l.accountId)?.accountId ?? undefined);
+                  const prog = progress(pair.key);
+                  return (
+                    <div key={pair.key} className={`import-group-head${collapsed(pair.key) ? ' is-treated' : ''}`}>
+                      <AccountDot account={account} />
+                      <b>{pair.accountName}</b>
+                      <span className="muted">
+                        {pair.connectionName} ·{' '}
+                        {collapsed(pair.key) ? (
+                          <>
+                            ✓ traité · {prog.imported + prog.alreadyImported} importée{prog.imported + prog.alreadyImported > 1 ? 's' : ''}
+                          </>
+                        ) : (
+                          <>
+                            {debits.length} dépense{debits.length > 1 ? 's' : ''}
+                            {incomes.length > 0 && ` · ${incomes.length} entrée${incomes.length > 1 ? 's' : ''} (${money(incomes.reduce((s, l) => s + l.row.amount, 0), true)})`} · {money(debits.reduce((s, l) => s + l.row.amount, 0))} de dépenses
+                            {' · '}
+                            {isTreated(pair.key) ? 'traité' : `${prog.remaining} ligne${prog.remaining > 1 ? 's' : ''} restante${prog.remaining > 1 ? 's' : ''}`}
+                          </>
+                        )}
+                      </span>
+                      <span style={{ flex: 1 }} />
+                      {isTreated(pair.key) ? (
+                        (collapsed(pair.key) || marked.has(pair.key)) && (
+                          <button type="button" className="link-btn" onClick={() => p.onReopen(pair.key)}>
+                            Rouvrir
+                          </button>
+                        )
+                      ) : (
+                        <button type="button" className="link-btn" onClick={() => p.onMark(pair.key)}>
+                          Marquer comme traité
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
                 <div className="import-grid import-cols">
                   <span />
                   <span>Date</span>
+                  <span>Date d’achat</span>
                   <span>Libellé / notes</span>
                   <span className="num">Montant</span>
                   <span>Nature</span>
@@ -630,67 +689,16 @@ function PreviewPane(p: PaneProps) {
                   <span>Mois</span>
                   <span>État</span>
                 </div>
-                {groups.map(pair => {
-                  const rows = pair ? shown.filter(l => l.pairKey === pair.key) : shown;
-                  const all = pair ? preview.lines.filter(l => l.pairKey === pair.key) : [];
-                  const debits = all.filter(l => !isIncome(l));
-                  const incomes = all.filter(isIncome);
-                  const account = pair ? bankAccount(data, all.find(l => l.accountId)?.accountId ?? undefined) : undefined;
-                  const prog = pair ? progress(pair.key) : null;
-                  if (pair && collapsed(pair.key)) {
-                    return (
-                      <div key={pair.key} className="import-group-head is-treated">
-                        <AccountDot account={account} />
-                        <b>{pair.accountName}</b>
-                        <span className="muted">
-                          ✓ traité · {prog!.imported + prog!.alreadyImported} importée{prog!.imported + prog!.alreadyImported > 1 ? 's' : ''}
-                        </span>
-                        <span style={{ flex: 1 }} />
-                        <button type="button" className="link-btn" onClick={() => p.onReopen(pair.key)}>
-                          Rouvrir
-                        </button>
-                      </div>
-                    );
-                  }
-                  return (
-                    <div key={pair?.key ?? 'all'}>
-                      {pair && (
-                        <div className="import-group-head">
-                          <AccountDot account={account} />
-                          <b>{pair.accountName}</b>
-                          <span className="muted">
-                            {debits.length} dépense{debits.length > 1 ? 's' : ''}
-                            {incomes.length > 0 && ` · ${incomes.length} entrée${incomes.length > 1 ? 's' : ''} (${money(incomes.reduce((s, l) => s + l.row.amount, 0), true)})`} · {money(debits.reduce((s, l) => s + l.row.amount, 0))} de dépenses
-                            {' · '}
-                            {isTreated(pair.key) ? 'traité' : `${prog!.remaining} ligne${prog!.remaining > 1 ? 's' : ''} restante${prog!.remaining > 1 ? 's' : ''}`}
-                          </span>
-                          <span style={{ flex: 1 }} />
-                          {isTreated(pair.key) ? (
-                            marked.has(pair.key) && (
-                              <button type="button" className="link-btn" onClick={() => p.onReopen(pair.key)}>
-                                Rouvrir
-                              </button>
-                            )
-                          ) : (
-                            <button type="button" className="link-btn" onClick={() => p.onMark(pair.key)}>
-                              Marquer comme traité
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      {rows.map(l => (
-                        <ImportRow
-                          key={l.id} line={l} months={p.months} imported={done.has(l.id)} failed={p.failed.has(l.id)} onChange={fn => p.onLine(l.id, fn)}
-                          lines={preview.lines} onUnlink={id => p.onLines(unlinkLine(preview.lines, id))}
-                          onLink={(debitId, creditId) => {
-                            const linked = linkLines(data, preview.lines, debitId, creditId);
-                            if (linked) p.onLines(linked);
-                          }}
-                        />
-                      ))}
-                    </div>
-                  );
-                })}
+                {rows.map(l => (
+                  <ImportRow
+                    key={l.id} line={l} months={p.months} imported={done.has(l.id)} failed={p.failed.has(l.id)} onChange={fn => p.onLine(l.id, fn)}
+                    lines={preview.lines} onUnlink={id => p.onLines(unlinkLine(preview.lines, id))}
+                    onLink={(debitId, creditId) => {
+                      const linked = linkLines(data, preview.lines, debitId, creditId);
+                      if (linked) p.onLines(linked);
+                    }}
+                  />
+                ))}
               </div>
             );
           })()}
@@ -739,6 +747,39 @@ function PreviewPane(p: PaneProps) {
         )}
       </div>
     </>
+  );
+}
+
+/** The chosen files with their bank, which can be corrected, and the files that could not be read (spec 0059, RG2, RG4). */
+function FileSummary({ files, onFormat }: { files: StatementFile[]; onFormat: (index: number, format: StatementFormat) => void }) {
+  return (
+    <div className="import-files">
+      {files.map((f, i) => (
+        <div key={i} className="import-file">
+          <b className="ellipsis" title={f.name}>
+            {f.name}
+          </b>
+          <select className="su-select" value={f.reading.format ?? ''} aria-label={`Banque du fichier ${f.name}`} onChange={e => onFormat(i, e.target.value as StatementFormat)}>
+            <option value="" disabled>
+              Choisir…
+            </option>
+            {(Object.keys(FORMAT_LABEL) as StatementFormat[]).map(k => (
+              <option key={k} value={k}>
+                {FORMAT_LABEL[k]}
+              </option>
+            ))}
+          </select>
+          <span className="muted">{f.reading.fileError ? '' : `${f.reading.rows.length} ligne${f.reading.rows.length > 1 ? 's' : ''}`}</span>
+        </div>
+      ))}
+      {files.map((f, i) =>
+        f.reading.fileError ? (
+          <div key={i} className="alert-box">
+            {f.name} : {f.reading.fileError}
+          </div>
+        ) : null,
+      )}
+    </div>
   );
 }
 
@@ -845,7 +886,7 @@ function BulkPanel({ shown, preview, done, onApply }: { shown: PreviewLine[]; pr
             <optgroup label="Enveloppes">
               {data.envelopes.map(e => (
                 <option key={e.id} value={`env:${e.id}`}>
-                  {e.name}
+                  {envelopeLabel(e)}
                 </option>
               ))}
             </optgroup>

@@ -14,6 +14,8 @@ import {
   renameBankAccount,
   setBankAccountHue,
   setBankAccountInBudget,
+  setBankAccountFavorite,
+  setBankAccountJoint,
   setBankAccountKind,
   setBankAccountOpening,
   setMainBankAccount,
@@ -22,7 +24,7 @@ import {
 import { decideAccountKind, linkLineToAccount } from '../../application/accountKinds';
 import { SAVINGS_SECTIONS } from '../../application/actions';
 import { collidingLine, kindCandidates, kindMismatches } from '../../domain/accountKind';
-import { BANK_HUES, CASH_ACCOUNT_ID, isEnvelopeAccount, isKindFixed, kindOf } from '../../domain/bank';
+import { BANK_HUES, CASH_ACCOUNT_ID, isEnvelopeAccount, isKindFixed, kindOf, lineDisplayName } from '../../domain/bank';
 import { assignedOperations, assignedTotals } from '../../domain/assignedOperations';
 import { MOVE_LEGEND, attachedMovements, beforeBudgetMovements, realMovements } from '../../domain/bankMovements';
 import { movementsToCsv } from '../../domain/movementsCsv';
@@ -35,6 +37,7 @@ import { isMonthLocked, monthLines } from '../../domain/ledger';
 import type { AccountKind, BankAccount, MonthKey, TxType } from '../../domain/types';
 import { newId, useStore } from '../state/store';
 import { useUi } from '../state/ui';
+import type { OperationsFocus } from './Expenses';
 
 /** Libellé d'un mouvement où chaque émoji de la légende porte sa description en infobulle. */
 function markedLabel(label: string): ReactNode {
@@ -76,7 +79,7 @@ export function AccountsActions({ month }: { month: MonthKey }) {
 }
 
 type Group = 'main' | 'other' | 'env' | 'sav' | 'inv';
-type Tab = 'view' | 'setup';
+type Tab = 'view' | 'fav' | 'setup';
 type PanelTab = 'moves' | 'hist';
 
 const GROUPS: { id: Group; title: string; sub: string }[] = [
@@ -105,7 +108,7 @@ const dayOf = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 /** Date at which an account's opening balance is read: the start of the period of its opening month (spec 0039, RG12). */
 const openingDayOf = (d: Parameters<typeof periodOf>[0], a: BankAccount) => dayOf(periodOf(d, a.openingMonth).start);
 
-export function AccountsScreen({ month }: { month: MonthKey }) {
+export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; onOpenOperations: (focus: OperationsFocus, month: MonthKey) => void }) {
   const { data, ledger, update } = useStore();
   const [tab, setTab] = useState<Tab>('view');
   // Account whose movements are open in the side panel (spec 0007, RG15) and the part of it that is shown.
@@ -134,7 +137,7 @@ export function AccountsScreen({ month }: { month: MonthKey }) {
   const byGroup = (g: Group) => active.filter(a => groupOf(a) === g).sort((x, y) => Number(y.isDefault) - Number(x.isDefault));
   const totalOf = (list: BankAccount[]) => round2(list.reduce((sum, a) => sum + balanceOf(a.id), 0));
   const withCash = envelopesGroupTotals(data, ledger, month);
-  const current = active.filter(a => ['main', 'other'].includes(groupOf(a)));
+  const current = active.filter(a => ['main', 'other'].includes(groupOf(a)) && !a.joint);
   const wealth = active.filter(a => isSaving(groupOf(a)));
   // Horizon of a savings account: the section of the savings line it is tied to (long / moyen terme).
   const horizonOf = (id: string): 'LT' | 'MT' | 'none' => {
@@ -176,6 +179,7 @@ export function AccountsScreen({ month }: { month: MonthKey }) {
           <button className="cpt-open" aria-pressed={on} onClick={() => { setSelected(on ? null : a.id); setPanelTab('moves'); }}>{a.name}</button>
           {a.archived && <span className="cpt-tag">Clôturé</span>}
           <span className="cpt-tag">{tagOf(a, g)}</span>
+          <button className={`cpt-fav${a.favorite ? ' is-on' : ''}`} aria-pressed={!!a.favorite} aria-label={a.favorite ? `Retirer ${a.name} des favoris` : `Ajouter ${a.name} aux favoris`} title={a.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'} onClick={() => update(d => void setBankAccountFavorite(d, a.id, !a.favorite))}>{a.favorite ? '★' : '☆'}</button>
         </div>
         <div className={env ? 'cpt-pair' : undefined}>
           <div>
@@ -201,10 +205,7 @@ export function AccountsScreen({ month }: { month: MonthKey }) {
           </div>
         )}
         {em && em.alloc > 0 && (
-          <div>
-            <div className="split-bar"><div style={{ width: `${Math.max(0, Math.min(100, Math.round((em.spent / em.alloc) * 100)))}%`, background: 'var(--t-base)' }} /></div>
-            <div className="muted is-small">{money(em.spent)} sur {money(em.alloc)} alloués</div>
-          </div>
+          <div className="muted is-small">{money(em.spent)} sur {money(em.alloc)} alloués</div>
         )}
         {envTotal && (
           <div className="cpt-flow" title="Solde virtuel du compte + espèces. Chiffre d’affichage : il n’entre dans aucun total de cet écran.">
@@ -215,6 +216,29 @@ export function AccountsScreen({ month }: { month: MonthKey }) {
       </article>
     );
   };
+
+  const favorites = active.filter(a => a.favorite);
+  const favView = (
+    <>
+      {favorites.length === 0 ? (
+        <p className="intro">Aucun favori pour l’instant. Clique sur l’étoile d’un compte, dans « Vue d’ensemble », pour le retrouver ici.</p>
+      ) : (
+        <section className="cpt-group">
+          <div className="cpt-group-head">
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <h2 className="cpt-group-title">Favoris</h2>
+              <span className="muted">Solde réel de tes comptes favoris</span>
+            </div>
+            <div className="num">
+              <div className="cpt-group-total-label">Total</div>
+              <div className="cpt-group-total">{money(totalOf(favorites))}</div>
+            </div>
+          </div>
+          <div className="cpt-cards">{favorites.map(card)}</div>
+        </section>
+      )}
+    </>
+  );
 
   const overview = (
     <>
@@ -252,8 +276,8 @@ export function AccountsScreen({ month }: { month: MonthKey }) {
                 <div className="cpt-group-total-label">Total</div>
                 <div className="cpt-group-total">{money(totalOf(list))}</div>
                 {g.id === 'env' && withCash.cash !== 0 && (
-                  <div className="muted is-small" title="Soldes réels des enveloppes + espèces. Chiffre d’affichage : il n’entre dans aucun total de cet écran.">
-                    avec espèces {money(withCash.withCash)}
+                  <div className="muted is-small" title="Somme des espèces des enveloppes. Chiffre d’affichage : il n’entre dans aucun total de cet écran.">
+                    espèces {money(withCash.cash)}
                   </div>
                 )}
               </div>
@@ -296,7 +320,7 @@ export function AccountsScreen({ month }: { month: MonthKey }) {
     const g = groupOf(a);
     const blocker = archiveBlocker(data, a.id);
     const collision = collidingLine(data, a.name, a.id);
-    const receives = savingsLines.filter(l => l.linkedAccountId === a.id).map(l => l.name);
+    const receives = savingsLines.filter(l => l.linkedAccountId === a.id).map(l => lineDisplayName(data, l));
     // The name, the kind and the budget status of an envelope's account follow its envelope (spec 0011, RG3, RG4).
     const fromEnvelope = g === 'env';
     // The opening cash of the envelope (spec 0026, RG20): same data as in the Enveloppes screen and the assistant. An archived account has no card here (D21).
@@ -390,6 +414,13 @@ export function AccountsScreen({ month }: { month: MonthKey }) {
               <span className="muted is-small cpt-switch-hint">{a.isDefault ? 'Toujours dans le budget' : a.inBudget ? 'Compte dans le mois' : 'Solde seul'}</span>
               <span className={`cpt-track${a.inBudget ? ' is-on' : ''}`}><span /></span>
             </button>
+            {kindOf(a) === 'courant' && (
+              <button className="cpt-switch" role="switch" aria-checked={!!a.joint} title="Un compte joint n’est pas compté dans « Disponible sur les comptes courants »." disabled={locked} onClick={() => update(d => setBankAccountJoint(d, a.id, !a.joint))}>
+                <b>Compte joint</b>
+                <span className="muted is-small cpt-switch-hint">{a.joint ? 'Hors du disponible' : 'Compté dans le disponible'}</span>
+                <span className={`cpt-track${a.joint ? ' is-on' : ''}`}><span /></span>
+              </button>
+            )}
           </div>
         )}
         <div className="cpt-card-foot">
@@ -557,28 +588,34 @@ export function AccountsScreen({ month }: { month: MonthKey }) {
       <PeriodBar key={month} month={month} />
       <div className="tabs" role="group" aria-label="Mode d’affichage">
         <div className={`tab${tab === 'view' ? ' is-active' : ''}`} onClick={() => setTab('view')}>Vue d’ensemble</div>
+        <div className={`tab${tab === 'fav' ? ' is-active' : ''}`} onClick={() => setTab('fav')}>Favoris{favorites.length > 0 ? ` (${favorites.length})` : ''}</div>
         <div className={`tab${tab === 'setup' ? ' is-active' : ''}`} onClick={() => setTab('setup')}>
           Départ et réglages
           {unconfirmed > 0 && <span className="late-badge">{unconfirmed}</span>}
         </div>
       </div>
       <div className="cpt-layout">
-        <div className="cpt-main">{tab === 'view' ? overview : setup}</div>
+        <div className="cpt-main">{tab === 'view' ? overview : tab === 'fav' ? favView : setup}</div>
         {tab === 'setup' && recap}
-        {tab === 'view' && open && <AccountPanel account={open} month={month} tab={panelTab} setTab={setPanelTab} onClose={() => setSelected(null)} />}
+        {tab !== 'setup' && open && <AccountPanel account={open} month={month} tab={panelTab} setTab={setPanelTab} onClose={() => setSelected(null)} onOpenOperations={onOpenOperations} />}
       </div>
     </>
   );
 }
 
 /** Side panel of an account: its real movements of the month, and its month-by-month history (spec 0007, RG15). Latest first. */
-function AccountPanel({ account, month, tab, setTab, onClose }: { account: BankAccount; month: MonthKey; tab: PanelTab; setTab: (t: PanelTab) => void; onClose: () => void }) {
+function AccountPanel({ account, month, tab, setTab, onClose, onOpenOperations }: { account: BankAccount; month: MonthKey; tab: PanelTab; setTab: (t: PanelTab) => void; onClose: () => void; onOpenOperations: (focus: OperationsFocus, month: MonthKey) => void }) {
   const { data, ledger } = useStore();
+  // Opens an operation in the Opérations tab, on the month it is attached to.
+  const openTx = (id: string) => {
+    const t = data.transactions.find(x => x.id === id);
+    if (t) onOpenOperations({ transactionId: id, label: t.label }, t.month);
+  };
   const asideRef = useRef<HTMLElement>(null);
   // Categories kept by the filter of the movements (empty = no filter). Reset when the account or the month changes.
   const [kept, setKept] = useState<string[]>([]);
   const [filterOpen, setFilterOpen] = useState(false);
-  // Rows opened by a click: full label and detail instead of the truncated line.
+  // Rows opened by a click: full label instead of the truncated line.
   const [opened, setOpened] = useState<string[]>([]);
   const toggle = (k: string) => setOpened(o => (o.includes(k) ? o.filter(x => x !== k) : [...o, k]));
   useEffect(() => { setKept([]); setFilterOpen(false); setOpened([]); }, [account.id, month]);
@@ -688,12 +725,11 @@ function AccountPanel({ account, month, tab, setTab, onClose }: { account: BankA
               if (item.assigned) {
                 const op = item.assigned;
                 return (
-                  <li key={`assigned:${op.id}`} className="cpt-move assigned-row is-clickable" onClick={() => toggle(`assigned:${op.id}`)} title="Opération affectée à ce compte : hors solde, hors entrées et sorties">
+                  <li key={`assigned:${op.id}`} className="cpt-move assigned-row is-clickable" onClick={() => openTx(op.id)} title="Opération affectée à ce compte : hors solde, hors entrées et sorties. Cliquer pour l’ouvrir dans Opérations">
                     <span className="cpt-move-date">{dayOf(op.date)}</span>
                     <span className="cpt-move-label">
                       <span className={opened.includes(`assigned:${op.id}`) ? 'wrap' : 'ellipsis'}>{markedLabel(op.label)}</span>
                       <span className={`muted is-small ${opened.includes(`assigned:${op.id}`) ? 'wrap' : 'ellipsis'}`}>{op.type === 'rev' ? 'Entrée' : 'Dépense'} · {op.imputation} · {op.type === 'rev' ? 'reçue sur' : 'payée avec'} {op.ownAccountName}</span>
-                      {op.detail && <span className={`muted is-small ${opened.includes(`assigned:${op.id}`) ? 'wrap' : 'ellipsis'}`}>{op.detail}</span>}
                     </span>
                     <span className="num">
                       {money(op.amount, true)}
@@ -704,7 +740,7 @@ function AccountPanel({ account, month, tab, setTab, onClose }: { account: BankA
               }
               const mv = item.move;
               return (
-                <li key={i} className="cpt-move is-clickable" onClick={() => toggle(`mv:${i}`)} style={mv.outOfMonth || mv.beforeBudget ? { opacity: 0.65 } : undefined} title={mv.beforeBudget && start ? outOfPeriodReason(start) : mv.outOfMonth ? `Rattachée à ${monthLabel(month).toLowerCase()}, datée du ${fullDate(mv.date)} : comptée dans le solde de ${monthLabel(monthOfDate(data, mv.date) ?? mv.date.slice(0, 7)).toLowerCase()}.` : undefined}>
+                <li key={i} className="cpt-move is-clickable" onClick={() => (mv.txId ? openTx(mv.txId) : toggle(`mv:${i}`))} style={mv.outOfMonth || mv.beforeBudget ? { opacity: 0.65 } : undefined} title={mv.beforeBudget && start ? outOfPeriodReason(start) : mv.outOfMonth ? `Rattachée à ${monthLabel(month).toLowerCase()}, datée du ${fullDate(mv.date)} : comptée dans le solde de ${monthLabel(monthOfDate(data, mv.date) ?? mv.date.slice(0, 7)).toLowerCase()}.` : undefined}>
                   <span className="cpt-move-date">{dayOf(mv.date)}</span>
                   <span className="cpt-move-label">
                     <span className={opened.includes(`mv:${i}`) ? 'wrap' : 'ellipsis'}>{markedLabel(mv.label)}</span>
@@ -712,7 +748,6 @@ function AccountPanel({ account, month, tab, setTab, onClose }: { account: BankA
                       {mv.beforeBudget && <span className="cpt-tag" style={{ marginRight: 6 }}>Hors période</span>}
                       {mv.imputation ? `${categoryOf(mv)} · ${mv.imputation.name}` : categoryOf(mv)}
                     </span>
-                    {mv.detail && <span className={`muted is-small ${opened.includes(`mv:${i}`) ? 'wrap' : 'ellipsis'}`}>{mv.detail}</span>}
                   </span>
                   <b className="num" style={mv.amount > 0 ? { color: GOOD } : undefined}>{money(mv.amount, true)}</b>
                 </li>

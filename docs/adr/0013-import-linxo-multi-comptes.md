@@ -1,6 +1,6 @@
 # 0013 — Import Linxo multi-comptes : compte par ligne, empreinte avec notes, catégorie hors empreinte
 
-- Statut : acceptée (validée par le développeur)
+- Statut : acceptée (validée par le développeur), complétée par [0047](0047-origine-de-l-import-marquee-dans-l-empreinte.md) pour les relevés des banques
 - Date : 2026-10-23
 - Spec liée : [0013-import-csv-depenses](../specs/0013-import-csv-depenses.md) (amendement 1)
 

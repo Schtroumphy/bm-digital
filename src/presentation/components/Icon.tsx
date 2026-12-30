@@ -20,6 +20,8 @@ const ICONS = {
   ),
   shield: <path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z" />,
   percent: <path d="M19 5L5 19M6.5 6.5h.01M17.5 17.5h.01" />,
+  barChart: <path d="M3 3v18h18M8 17v-5M13 17V8M18 17v-8" />,
+  lineChart: <path d="M3 3v18h18M7 15l4-4 3 3 5-6" />,
   trend: <path d="M22 7l-8.5 8.5-5-5L2 17M16 7h6v6" />,
   arrowDown: <path d="M12 5v14M5 12l7 7 7-7" />,
   card: <path d="M2 5h20v14H2zM2 10h20" />,
@@ -30,6 +32,7 @@ const ICONS = {
   chevronLeft: <path d="m15 18-6-6 6-6" />,
   chevronRight: <path d="m9 18 6-6-6-6" />,
   chevronDown: <path d="m6 9 6 6 6-6" />,
+  chevronUp: <path d="m18 15-6-6-6 6" />,
   copy: (
     <>
       <rect x="8" y="8" width="12" height="12" rx="2" />
@@ -61,6 +64,7 @@ const ICONS = {
   flask: <path d="M10 2v7.5L4 20a1 1 0 0 0 .9 1.5h14.2A1 1 0 0 0 20 20l-6-10.5V2M8.5 2h7M7 16h10" />,
   note: <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5" />,
   save: <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2zM17 21v-8H7v8M7 3v5h8" />,
+  grip: <path d="M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01" />,
   filter: <path d="M3 5h18l-7 8v6l-4 2v-8z" />,
 } satisfies Record<string, ReactNode>;
 

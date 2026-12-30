@@ -4,7 +4,7 @@ import { bankDateOf } from './lineExpenses';
 import { goalsOfYear } from './goals';
 import { compareMonths, monthKey, round2 } from './format';
 import { monthAlloc, type Ledger } from './ledger';
-import type { BlockKey, BudgetData, MonthKey } from './types';
+import type { BlockKey, BudgetData, MonthKey, TxType } from './types';
 
 /*
  * Vue annuelle (spec 0044). Read-only assembly of existing calculations (`monthSummary`, `blockTotals`, `budgetLines`, the envelope months of the
@@ -31,6 +31,8 @@ export interface YearRow {
 
 export interface YearLine extends YearRow {
   name: string;
+  /** Emoji of the envelope of an « Enveloppes » line (spec 0056); shown before the name, never part of it. */
+  emoji?: string;
 }
 
 export interface YearSection {
@@ -61,6 +63,8 @@ export interface YearSummary {
   grossSavings: YearRow;
   realSavings: YearRow;
   investTotal: YearRow;
+  /** Loan releases (label starting with « REALISATION »): real entries, the same in both modes. */
+  loanReleases: YearRow;
   income: YearRow;
   expenses: YearRow;
 }
@@ -126,6 +130,9 @@ const BLOCKS: { id: YearBlockId; label: string }[] = [
   { id: 'inv', label: 'Investissements' },
 ];
 
+/** A loan release is recognised by its bank label (« REALISATION DE PRET … DEBLOCAGE »). */
+const isLoanRelease = (label: string) => label.trim().toUpperCase().startsWith('REALISATION');
+
 const sum = (xs: number[]) => round2(xs.reduce((a, b) => a + b, 0));
 
 /**
@@ -173,6 +180,11 @@ export function yearView(d: BudgetData, ledger: Ledger, year: number, mode: Year
   });
 
   const row = (values: (number | null)[], total: YearTotalKind, dashZero = false): YearRow => ({ values, total, dashZero });
+  const loanReleases = row(
+    keys.map((k, i) => (shown[i] ? sum(d.transactions.filter(t => t.month === k && isLoanRelease(t.label)).map(t => t.amount)) : null)),
+    'sum',
+    true,
+  );
   const summary: YearSummary =
     mode === 'budget'
       ? {
@@ -182,6 +194,7 @@ export function yearView(d: BudgetData, ledger: Ledger, year: number, mode: Year
           // The real savings are not known for a budget (RG12).
           realSavings: row(keys.map(() => null), 'sum'),
           investTotal: row(fromSummary(s => s.investTotal), 'last'),
+          loanReleases,
           income: row(fromSummary(s => s.income), 'sum'),
           expenses: row(fromSummary(s => s.expenses), 'sum'),
         }
@@ -191,6 +204,7 @@ export function yearView(d: BudgetData, ledger: Ledger, year: number, mode: Year
           grossSavings: row(fromSummary(s => s.grossSavings), 'sum'),
           realSavings: row(fromSummary(s => s.realSavings), 'sum'),
           investTotal: row(fromSummary(s => s.investTotal), 'last'),
+          loanReleases,
           income: row(lines.map(ls => (ls ? blockTotals(ls, 'rev').actual : null)), 'sum'),
           expenses: row(fromSummary(s => s.expensesReal), 'sum'),
         };
@@ -294,6 +308,7 @@ function envelopesBlock(d: BudgetData, ledger: Ledger, keys: MonthKey[], shown: 
   const last = shown.lastIndexOf(true);
   const lines: YearLine[] = d.envelopes.map(e => ({
     name: e.name,
+    ...(e.emoji ? { emoji: e.emoji } : {}),
     values: keys.map((k, i) => (!shown[i] ? null : mode === 'budget' ? (monthAlloc(d, k)[e.id] ?? 0) : (ledger.envMonth(e.id, k)?.spent ?? 0))),
     total: 'sum',
     dashZero: true,
@@ -311,8 +326,8 @@ function balanceTotal(blocks: YearBlock[]): number | null {
 }
 
 /**
- * « Détails » of a line (right click): the detail field of the real entries of the line over the year, oldest first, one block per entry
- * (date, label, amount, then the detail). An entry without detail is listed too; empty text when the line has no entry.
+ * « Détails » of a line (right click): the real entries of the line over the year, oldest first, one block per entry
+ * (date, label, amount). No free text: the annotation is not shown here (spec 0051, RG10). Empty text when the line has no entry.
  * A budget line is found by its section and name in every month of the year; an envelope (block `env`) by its name.
  */
 export function yearLineDetails(d: BudgetData, year: number, block: YearBlockId, section: string, name: string): string {
@@ -334,7 +349,40 @@ export function yearLineDetails(d: BudgetData, year: number, block: YearBlockId,
   return txs
     .map(t => {
       const [, mm, dd] = bankDateOf(t, d).split('-');
-      return `${dd}/${mm} · ${t.label} · ${t.amount.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €${t.detail ? `\n${t.detail}` : ''}`;
+      return `${dd}/${mm} · ${t.label} · ${t.amount.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
     })
     .join('\n\n');
+}
+
+/** Entries of one line of the annual table for one month: the filter the Opérations tab opens with, and a recap for the tooltip. */
+export interface YearCellEntries {
+  type: TxType;
+  target: string;
+  count: number;
+  total: number;
+  /** The biggest entries of the month, at most `TOP_ENTRIES`. */
+  top: { label: string; amount: number; date: string }[];
+}
+
+const TOP_ENTRIES = 5;
+
+/** Entry type written by the lines of a block; null for the blocks whose entries are not shown in Opérations (savings, investments, planned). */
+const TX_TYPE_OF_BLOCK: Partial<Record<YearBlockId, TxType>> = { rev: 'rev', var: 'var', fix: 'fix', cre: 'fix', env: 'env' };
+
+/** Entries behind the cell (line `name` of `block`/`section`, `month`); null when the block has no entries to show or the line does not exist that month. */
+export function yearCellEntries(d: BudgetData, month: MonthKey, block: YearBlockId, section: string, name: string): YearCellEntries | null {
+  const type = TX_TYPE_OF_BLOCK[block];
+  if (!type) return null;
+  const target =
+    block === 'env'
+      ? d.envelopes.find(e => e.name === name)?.id
+      : budgetLines(d, month).find(l => l.block === block && l.section === section && l.name === name)?.key;
+  if (!target) return null;
+  const txs = d.transactions.filter(t => t.month === month && t.type === type && t.target === target);
+  if (txs.length === 0) return null;
+  const top = [...txs]
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, TOP_ENTRIES)
+    .map(t => ({ label: t.label, amount: t.amount, date: bankDateOf(t, d) }));
+  return { type, target, count: txs.length, total: round2(txs.reduce((a, t) => a + t.amount, 0)), top };
 }

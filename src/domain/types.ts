@@ -111,6 +111,8 @@ export interface Envelope {
   openingCash: number;
   /** Bank account of the envelope, of kind `enveloppe`: its balance is the envelope's balance (spec 0011, RG1). */
   accountId: string;
+  /** Emoji chosen for the envelope (spec 0056); absent = none. Purely visual: it changes no name, balance or figure. */
+  emoji?: string;
 }
 
 /** Imported month for an envelope, before the app managed it. */
@@ -150,8 +152,8 @@ export interface Transaction {
   rank?: number;
   /** Category given by the bank aggregator (Linxo), kept as information only: not part of the fingerprint (spec 0013, RG37). */
   category?: string;
-  /** Free context shown under the label (spec 0020): at most 200 characters, trimmed, absent when empty. Not part of the fingerprint. */
-  detail?: string;
+  /** Written summary of this operation (spec 0047): at most 500 characters, trimmed, line breaks kept, absent when empty. Information only: touches no figure, not part of the fingerprint. Follows the operation, never copied to another month. Replaces the former `detail` (spec 0051). */
+  annotation?: string;
   /** Real date at the bank, `YYYY-MM-DD` (imported entries): balances rank and date the entry by it; the budget follows `month`. Absent = `month`/`day` (spec 0015, RG1, RG2). */
   bankDate?: string;
   /** `env` expenses only: `especes` = paid with the cash of the envelope (spec 0026, RG5, RG6). Absent = `virtuel`. */
@@ -162,12 +164,20 @@ export interface Transaction {
    */
   assignedAccountId?: string;
   /**
+   * Key of the ONE transfer line (spec 0050, RG36) the operation is associated with: a `var`, `fix` or `rev` operation assigned to the target account of a
+   * « transfert entre comptes » of its month. Only the operations carrying a line's key count in that line's actual and rest. Absent = not associated.
+   * Ignored (never erased) when the line is gone; never copied to another month and never set by the import.
+   */
+  transferLineKey?: string;
+  /**
    * « Hors budget » (spec 0031): a `var`, `fix` or `rev` operation that leaves the budget figures WITHOUT any savings account (money that is not the user's,
    * e.g. a pooled gift). Same effect as an assignment on every figure and balance. Only ever `true`; absent = counted. Exclusive with `assignedAccountId`.
    */
   offBudget?: true;
   /** Flagged by the user to find it again through the filter of the Saisie screen. Information only: touches no figure. Only ever `true`; absent = not flagged. */
   flagged?: true;
+  /** Category of the expense (spec 0046): id of a `BudgetData.categories` entry, for `var`, `env`, `fix` and `epd` only. Absent = « Sans catégorie ». Not the Linxo `category` text. */
+  categoryId?: string;
   /** `rev` and `envin` entries only: who paid (free text, facultative). Information only: not part of the fingerprint nor of any figure (spec 0016, RG3). */
   source?: string;
 }
@@ -210,8 +220,8 @@ export interface AccountMovement {
   fingerprint?: string;
   rank?: number;
   category?: string;
-  /** Free context shown under the label (spec 0020), same rule as `Transaction.detail`. */
-  detail?: string;
+  /** Written summary of this transfer (spec 0047), same rule as `Transaction.annotation`. */
+  annotation?: string;
   /** Real date at the bank (spec 0015, RG1); absent = `month`/`day`. */
   bankDate?: string;
   /**
@@ -225,6 +235,12 @@ export interface AccountMovement {
    * that of the credit. Debit trace + credit trace = « Lié »; one of them = « Une face ».
    */
   creditTrace?: ImportTrace;
+  /**
+   * « Simple passage » (spec 0054): the money only goes through the account to reach another one (e.g. savings → main account → works account).
+   * Such a transfer counts nowhere on a savings line: not received (« Viré »), not passed on (« Dépensé »). Also used to cancel a transfer out against its
+   * return. Absent = false.
+   */
+  passThrough?: boolean;
 }
 
 /**
@@ -251,6 +267,25 @@ export interface ImportRule {
   nature: ImportNature;
   /** Absent for a rule « Virement reçu » (`recu`): it only presets the nature (spec 0015, RG19a). */
   target?: ImportTarget;
+  /** Category the rule presets on the imported line (spec 0046, RG14). Absent = « Sans catégorie ». */
+  categoryId?: string;
+}
+
+/** Indicative budget of a category for one month (spec 0054, RG1): amount in euros, >= 0. At most one per (category, month). */
+export interface CategoryBudget {
+  categoryId: string;
+  month: MonthKey;
+  amount: number;
+}
+
+/** A category of expenses (spec 0046, RG1, RG3): stable id, unique name, hue given at creation and never edited. */
+export interface Category {
+  id: string;
+  name: string;
+  /** OKLCH hue of the category's dot. */
+  hue: number;
+  /** Emoji chosen for the category; absent = the one suggested by `categoryEmoji` from its name. */
+  emoji?: string;
 }
 
 /**
@@ -279,6 +314,10 @@ export interface BankAccount {
   envelopeId?: string;
   /** The user has entered (or dismissed) the opening balance; drives the reminder banner. */
   openingConfirmed?: boolean;
+  /** Joint account: left out of « Disponible sur les comptes courants » on the accounts screen. Absent = false. */
+  joint?: boolean;
+  /** Favourite account: listed in the « Favoris » tab of the accounts screen. Absent = false. */
+  favorite?: boolean;
 }
 
 /** Where a transfer goes: another bank account, or a savings/investment line. Absent = informative only. */
@@ -437,6 +476,13 @@ export interface BudgetData {
   adjustments?: Adjustment[];
   /** Corrections of the cash balance of an envelope (spec 0026, RG27 to RG34). Absent = none. */
   cashAdjustments?: CashAdjustment[];
+  /**
+   * Categories of expenses (spec 0046), in display order. Absent = never initialised (the default list is created on load, RG2);
+   * an empty list is a list the user emptied, which is not created again.
+   */
+  categories?: Category[];
+  /** Indicative budgets of the categories, by month (spec 0054). Absent or no entry for a (category, month) = no budget (RG3, RG11). */
+  categoryBudgets?: CategoryBudget[];
   /** Annual goals (spec 0032). Absent = none (or data saved before the goals existed, see `Settings.goalsMigrated`). */
   goals?: Goal[];
   /** Saved simulations, most recent first (spec 0034). Absent = none. */

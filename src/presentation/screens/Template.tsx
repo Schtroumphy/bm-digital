@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { EditableAmount, EditableText } from '../components/Editable';
 import { Icon } from '../components/Icon';
+import { PayModePicker } from '../components/PayModePicker';
 import { BAD, GOOD, tone, toneVars } from '../components/tone';
 import { applyTemplate, saveAsTemplate } from '../../application/actions';
-import { addTemplateLine, deleteTemplateLine, setTemplateAllocation, updateTemplateLine } from '../../application/template';
-import { isLineInBudget } from '../../domain/bank';
+import { addTemplateLine, deleteTemplateLine, setTemplateAllocation, setTemplateLinePayment, updateTemplateLine } from '../../application/template';
+import { isAccountTransfer, isLineInBudget, lineDisplayName } from '../../domain/bank';
 import { blockTotals, templateSummary } from '../../domain/budget';
 import { money, monthLabel, percent } from '../../domain/format';
 import { isMonthLocked } from '../../domain/ledger';
@@ -12,6 +13,7 @@ import type { BlockKey, MonthKey } from '../../domain/types';
 import { BLOCKS } from './Budget';
 import { newId, useStore } from '../state/store';
 import { useUi } from '../state/ui';
+import { envelopeLabel } from '../../domain/envelopeLabel';
 
 const ORDER: BlockKey[] = ['rev', 'cre', 'fix', 'var', 'epa', 'inv'];
 
@@ -79,11 +81,12 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
         {ORDER.map(block => {
           const meta = BLOCKS[block];
           const lines = t.lines.filter(l => l.block === block);
-          const total = blockTotals(lines.map(l => ({ ...l, actual: null })), block).budget;
+          // A transfer between accounts is listed but out of the totals (spec 0050, RG34).
+          const total = blockTotals(lines.filter(l => !isAccountTransfer(data, l)).map(l => ({ ...l, actual: null })), block).budget;
           const sections: { label: string; keys: string[] }[] = [];
           // As in the monthly budget: variable lines paid from an out-of-budget account are grouped under « Hors budget » (display only).
           const inBudget = (l: (typeof lines)[number]) => isLineInBudget(data, { ...l, actual: null });
-          const offBudget = block === 'var' ? lines.filter(l => !inBudget(l)) : [];
+          const offBudget = block === 'var' || block === 'epa' || block === 'inv' ? lines.filter(l => !inBudget(l)) : [];
           for (const l of lines) {
             if (offBudget.includes(l)) continue;
             const sec = sections.find(s => s.label === l.section);
@@ -119,11 +122,14 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
                       <div
                         key={key}
                         className={`line-grid line-row is-tpl${inBudget(l) ? '' : ' is-off-budget'}`}
-                        onContextMenu={e => openMenu(e, l.name, [{ label: 'Supprimer la ligne', danger: true, onSelect: () => update(d => void deleteTemplateLine(d, key)) }])}
+                        onContextMenu={e => openMenu(e, lineDisplayName(data, l), [{ label: 'Supprimer la ligne', danger: true, onSelect: () => update(d => void deleteTemplateLine(d, key)) }])}
                       >
-                        <EditableText id={`tn:${key}`} value={l.name} onCommit={name => update(d => void updateTemplateLine(d, key, { name }))} className="line-name" inputClassName="cell-input is-text" title={l.name}>
-                          {l.name}
-                        </EditableText>
+                        <div className="line-name-wrap">
+                          {block === 'var' && <PayModePicker data={data} box={l} onChange={patch => update(d => void setTemplateLinePayment(d, key, patch))} />}
+                          <EditableText id={`tn:${key}`} value={l.name} onCommit={name => update(d => void updateTemplateLine(d, key, { name }))} className="line-name" inputClassName="cell-input is-text" title={lineDisplayName(data, l)}>
+                            {lineDisplayName(data, l)}
+                          </EditableText>
+                        </div>
                         <EditableAmount id={`tb:${key}`} value={l.budget} onCommit={v => update(d => void updateTemplateLine(d, key, { budget: v ?? 0 }))} className="cell" inputClassName="cell-input" hint="right">
                           {money(l.budget)}
                         </EditableAmount>
@@ -158,7 +164,7 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
             <div key={e.id} className="line-grid line-row is-tpl is-tpl-env">
               <div className="line-name">
                 <span className="dot is-10" style={{ background: tone(e.hue).base, marginRight: 6 }} />
-                {e.name}
+                {envelopeLabel(e)}
               </div>
               <EditableAmount id={`ta:${e.id}`} value={t.envAlloc[e.id] ?? 0} onCommit={v => update(d => void setTemplateAllocation(d, e.id, v ?? 0))} className="cell" inputClassName="cell-input" hint="right">
                 {money(t.envAlloc[e.id] ?? 0)}

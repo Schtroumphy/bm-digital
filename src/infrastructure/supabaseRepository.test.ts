@@ -221,3 +221,92 @@ describe('SupabaseRepository : écriture par diff', () => {
     expect(writes(remote.calls)).toEqual([]);
   });
 });
+
+describe('emoji d’une enveloppe (spec 0056)', () => {
+  it('CA6 : l’emoji se convertit dans les deux sens, et son absence reste absente', () => {
+    const data = completeData();
+    data.envelopes[0] = { ...data.envelopes[0], emoji: '🛒' };
+    const rows = toRows(data);
+    expect(rows.envelopes[0].emoji).toBe('🛒');
+    expect(rows.envelopes[1].emoji).toBeNull();
+    const back = fromRows(withUser(rows))!;
+    expect(back.envelopes[0].emoji).toBe('🛒');
+    expect(back.envelopes[1]).not.toHaveProperty('emoji');
+  });
+
+  it('CA7 : des données sans emoji restent identiques après conversion', () => {
+    const data = completeData();
+    expect(data.envelopes.some(e => 'emoji' in e)).toBe(false);
+    expect(fromRows(withUser(toRows(data)))).toEqual(data);
+  });
+});
+
+describe('catégories de dépenses (spec 0046)', () => {
+  it('la liste, la catégorie d’une dépense et celle d’une règle se convertissent dans les deux sens', () => {
+    const data = completeData();
+    const rows = toRows(data);
+    expect(rows.categories).toEqual([{ id: 'cat-ali', name: 'Alimentation', hue: 28, emoji: null, position: 0 }, { id: 'cat-log', name: 'Logement', hue: 165, emoji: null, position: 1 }]);
+    expect(rows.settings[0].categories_initialized).toBe(true);
+    expect(rows.transactions.find(t => t.id === 't-cat')!.category_id).toBe('cat-ali');
+    expect(rows.transactions[0].category_id).toBeNull();
+    expect(rows.import_rules[0].category_id).toBe('cat-ali');
+    const back = fromRows(withUser(rows))!;
+    expect(back.categories).toEqual(data.categories);
+    expect(back.transactions.find(t => t.id === 't-cat')!.categoryId).toBe('cat-ali');
+    expect(back.transactions[0]).not.toHaveProperty('categoryId');
+    expect(back.importRules![1]).not.toHaveProperty('categoryId');
+  });
+
+  it('CA1 : une liste vidée (initialisée, sans ligne) revient vide ; une liste jamais créée reste absente', () => {
+    const emptied = { ...completeData(), categories: [] };
+    expect(fromRows(withUser(toRows(emptied)))!.categories).toEqual([]);
+    const never = completeData();
+    delete never.categories;
+    expect(fromRows(withUser(toRows(never)))).not.toHaveProperty('categories');
+  });
+
+  it('le dépôt enregistre les catégories (diff) et les recharge', async () => {
+    const remote = createMemoryRemote();
+    const repo = createSupabaseRepository(remote);
+    const data = completeData();
+    await repo.save(data);
+    const changed = structuredClone(data);
+    changed.categories = [changed.categories![0]];
+    await repo.save({ ...changed, transactions: changed.transactions.filter(t => t.id !== 't-cat') });
+    const loaded = await createSupabaseRepository(remote).load();
+    expect(loaded?.categories).toEqual([data.categories![0]]);
+  });
+});
+
+describe('budgets par catégorie (spec 0054)', () => {
+  it('se convertissent dans les deux sens ; un budget de 0 est conservé', () => {
+    const data = completeData();
+    const rows = toRows(data);
+    expect(rows.category_budgets).toEqual([
+      { category_id: 'cat-ali', month: '2026-12', amount: 400 },
+      { category_id: 'cat-log', month: '2026-12', amount: 0 },
+    ]);
+    expect(fromRows(withUser(rows))!.categoryBudgets).toEqual(data.categoryBudgets);
+  });
+
+  it('CA8 : des données sans le champ se chargent, sans budget', () => {
+    const data = completeData();
+    delete data.categoryBudgets;
+    expect(toRows(data).category_budgets).toEqual([]);
+    expect(fromRows(withUser(toRows(data)))).not.toHaveProperty('categoryBudgets');
+  });
+
+  it('le dépôt enregistre, modifie et supprime un budget (diff)', async () => {
+    const remote = createMemoryRemote();
+    const repo = createSupabaseRepository(remote);
+    const data = completeData();
+    await repo.save(data);
+    const changed = structuredClone(data);
+    changed.categoryBudgets = [{ categoryId: 'cat-ali', month: '2026-12', amount: 450 }];
+    await repo.save(changed);
+    expect((await createSupabaseRepository(remote).load())?.categoryBudgets).toEqual(changed.categoryBudgets);
+    delete changed.categoryBudgets;
+    await repo.save(changed);
+    expect(await createSupabaseRepository(remote).load()).not.toHaveProperty('categoryBudgets');
+  });
+});

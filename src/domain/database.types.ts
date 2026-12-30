@@ -49,14 +49,15 @@ export type Database = {
       account_movements: {
         Row: {
           amount: number
+          annotation: string | null
           bank_date: string | null
+          pass_through: boolean
           category: string | null
           credit_bank_date: string | null
           credit_fingerprint: string | null
           credit_import_account_id: string | null
           credit_rank: number | null
           day: number
-          detail: string | null
           fingerprint: string | null
           from_account_id: string
           id: string
@@ -71,14 +72,15 @@ export type Database = {
         }
         Insert: {
           amount: number
+          annotation?: string | null
           bank_date?: string | null
+          pass_through?: boolean
           category?: string | null
           credit_bank_date?: string | null
           credit_fingerprint?: string | null
           credit_import_account_id?: string | null
           credit_rank?: number | null
           day: number
-          detail?: string | null
           fingerprint?: string | null
           from_account_id: string
           id: string
@@ -93,14 +95,15 @@ export type Database = {
         }
         Update: {
           amount?: number
+          annotation?: string | null
           bank_date?: string | null
+          pass_through?: boolean
           category?: string | null
           credit_bank_date?: string | null
           credit_fingerprint?: string | null
           credit_import_account_id?: string | null
           credit_rank?: number | null
           day?: number
-          detail?: string | null
           fingerprint?: string | null
           from_account_id?: string
           id?: string
@@ -184,6 +187,8 @@ export type Database = {
           name: string
           opening_balance: number
           opening_confirmed: boolean | null
+          joint: boolean | null
+          favorite: boolean | null
           opening_month: string
           position: number
           user_id: string
@@ -199,6 +204,8 @@ export type Database = {
           name: string
           opening_balance?: number
           opening_confirmed?: boolean | null
+          joint?: boolean | null
+          favorite?: boolean | null
           opening_month: string
           position: number
           user_id?: string
@@ -214,6 +221,8 @@ export type Database = {
           name?: string
           opening_balance?: number
           opening_confirmed?: boolean | null
+          joint?: boolean | null
+          favorite?: boolean | null
           opening_month?: string
           position?: number
           user_id?: string
@@ -361,6 +370,7 @@ export type Database = {
         Row: {
           account_id: string | null
           cash: number
+          emoji: string | null
           hue: number
           id: string
           name: string
@@ -371,6 +381,7 @@ export type Database = {
         Insert: {
           account_id?: string | null
           cash?: number
+          emoji?: string | null
           hue: number
           id: string
           name: string
@@ -381,12 +392,91 @@ export type Database = {
         Update: {
           account_id?: string | null
           cash?: number
+          emoji?: string | null
           hue?: number
           id?: string
           name?: string
           position?: number
           template_alloc?: number | null
           user_id?: string
+        }
+        Relationships: []
+      }
+      categories: {
+        Row: {
+          emoji: string | null
+          hue: number
+          id: string
+          name: string
+          position: number
+          user_id: string
+        }
+        Insert: {
+          emoji?: string | null
+          hue: number
+          id: string
+          name: string
+          position?: number
+          user_id?: string
+        }
+        Update: {
+          emoji?: string | null
+          hue?: number
+          id?: string
+          name?: string
+          position?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
+      category_budgets: {
+        Row: {
+          amount: number
+          category_id: string
+          month: string
+          user_id: string
+        }
+        Insert: {
+          amount: number
+          category_id: string
+          month: string
+          user_id?: string
+        }
+        Update: {
+          amount?: number
+          category_id?: string
+          month?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      yearly_analyses: {
+        Row: {
+          fingerprint: string
+          generated_at: string
+          model: string
+          sections: Json
+          suggestions: Json
+          user_id: string
+          year: number
+        }
+        Insert: {
+          fingerprint: string
+          generated_at?: string
+          model: string
+          sections: Json
+          suggestions: Json
+          user_id?: string
+          year: number
+        }
+        Update: {
+          fingerprint?: string
+          generated_at?: string
+          model?: string
+          sections?: Json
+          suggestions?: Json
+          user_id?: string
+          year?: number
         }
         Relationships: []
       }
@@ -455,6 +545,7 @@ export type Database = {
       }
       import_rules: {
         Row: {
+          category_id: string | null
           id: string
           nature: string
           pattern: string
@@ -464,6 +555,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          category_id?: string | null
           id: string
           nature: string
           pattern: string
@@ -473,6 +565,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          category_id?: string | null
           id?: string
           nature?: string
           pattern?: string
@@ -609,6 +702,7 @@ export type Database = {
       }
       settings: {
         Row: {
+          categories_initialized: boolean
           emergency_accounts: string[]
           emergency_due: string | null
           emergency_target: number
@@ -623,6 +717,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          categories_initialized?: boolean
           emergency_accounts?: string[]
           emergency_due?: string | null
           emergency_target?: number
@@ -637,6 +732,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          categories_initialized?: boolean
           emergency_accounts?: string[]
           emergency_due?: string | null
           emergency_target?: number
@@ -753,14 +849,16 @@ export type Database = {
       }
       transactions: {
         Row: {
+          category_id: string | null
           account_id: string | null
           amount: number
+          annotation: string | null
           assigned_account_id: string | null
+          transfer_line_key: string | null
           bank_date: string | null
           category: string | null
           created_at: string
           day: number
-          detail: string | null
           fingerprint: string | null
           id: string
           import_account_id: string | null
@@ -777,14 +875,16 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          category_id?: string | null
           account_id?: string | null
           amount: number
+          annotation?: string | null
           assigned_account_id?: string | null
+          transfer_line_key?: string | null
           bank_date?: string | null
           category?: string | null
           created_at?: string
           day: number
-          detail?: string | null
           fingerprint?: string | null
           id: string
           import_account_id?: string | null
@@ -801,14 +901,16 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          category_id?: string | null
           account_id?: string | null
           amount?: number
+          annotation?: string | null
           assigned_account_id?: string | null
+          transfer_line_key?: string | null
           bank_date?: string | null
           category?: string | null
           created_at?: string
           day?: number
-          detail?: string | null
           fingerprint?: string | null
           id?: string
           import_account_id?: string | null

@@ -5,35 +5,42 @@ import { PayModePicker } from '../components/PayModePicker';
 import { EditableAmount, EditableText } from '../components/Editable';
 import { goalHue, goalSummaryText } from '../components/goalStyle';
 import { currentYear, firstGoalOfKind, goalView, summaryGoals } from '../../domain/goals';
+import { AnnotationAddModal } from '../components/AnnotationAddModal';
+import { AnnotationListModal, annotationsTooltip } from '../components/AnnotationListModal';
+import { useOperationAnnotation } from '../components/useOperationAnnotation';
+import { annotatedOperations, attachedOperations } from '../../domain/annotation';
+import { alreadyAnnotated, annotateOperations, setOperationAnnotation } from '../../application/operationAnnotations';
 import { DetailsBubble } from '../components/DetailsBubble';
 import { Icon, type IconName } from '../components/Icon';
 import { carriedAccountRefusal, isCarryingBlock, lineExpenses } from '../../domain/lineExpenses';
 import type { OperationsFocus } from './Expenses';
-import { lineEntriesNote, lineEntryDetails } from '../../domain/lineActuals';
+import { lineEntriesNote, lineEntryDetails, lineSpentNet, lineTransferredNet } from '../../domain/lineActuals';
 import { LineQuickEntry } from '../components/LineQuickEntry';
 import { LineScheduleMeta } from '../components/LineSchedule';
 import { BAD, gapColor, GOOD, HUE, MUTED, tone, toneVars } from '../components/tone';
 import { setLineAccount, setLineLinkedAccount } from '../../application/bankAccounts';
-import { addEnvelope, renameEnvelope } from '../../application/envelopes';
+import { renameEnvelope } from '../../application/envelopes';
 import { setLinePayment } from '../../application/payment';
+import { moveLine } from '../../application/lineOrder';
+import { useRowReorder } from '../components/useRowReorder';
 import { addLine, applyTemplate, deleteLine, duplicatePrevious, monthCsv, saveAsTemplate, SAVINGS_SECTIONS, updateLine } from '../../application/actions';
 import { envelopeSplitRefusal, setEnvelopeSplit, type EnvelopeSplitRefusal } from '../../application/cash';
 import { envelopeCashPart } from '../../domain/cash';
 import { envelopeAllocationFigures } from '../../domain/envelopeAllocation';
 import { CashMonthBlock } from '../components/CashMonthBlock';
-import { accountIdOf, isLineInBudget, isOnMainAccount } from '../../domain/bank';
+import { accountIdOf, isAccountTransfer, isLineInBudget, isOnMainAccount } from '../../domain/bank';
 import { isoDate } from '../../domain/checkoff';
 import { budgetLockReason } from '../../domain/movementLines';
-import { leftLineKeys, lineTooltip } from '../../domain/comingUp';
-import { envelopeCash } from '../../domain/envelopeCash';
-import { availableRealBreakdown, blockTotals, budgetLines, envelopeAlerts, estimatedBalance, estimatedBalanceTotal, lineGap, lineRemaining, lineHistory, monthSummary } from '../../domain/budget';
+import { envelopeFunding, leftLineKeys, lineTooltip, partiallyFundedLines, unfundedSpentLines } from '../../domain/comingUp';
+import { blockTotals, budgetLines, envelopeAlerts, estimatedBalance, estimatedBalanceTotal, lineGap, lineRemaining, lineHistory, monthSummary } from '../../domain/budget';
 import { addMonths, money, monthLabel, parseAmount, parseMonth, percent, rawNumber, round2 } from '../../domain/format';
 import { isMonthLocked, isYearClosed, monthAlloc, monthLines } from '../../domain/ledger';
 import type { BlockKey, BudgetData, Line, MonthKey } from '../../domain/types';
-import { EnvelopesTotal } from './Envelopes';
+import { AccountTransfersCard } from './AccountTransfersCard';
 import { ComingUpCard } from './ComingUpCard';
 import { newId, useStore } from '../state/store';
 import { useUi } from '../state/ui';
+import { envelopeLabel } from '../../domain/envelopeLabel';
 
 export const BLOCKS: Record<BlockKey, { title: string; icon: IconName; hue: number }> = {
   rev: { title: 'Revenus', icon: 'arrowDown', hue: HUE.rev },
@@ -47,7 +54,7 @@ export const BLOCKS: Record<BlockKey, { title: string; icon: IconName; hue: numb
 
 export const BLOCK_TITLES = Object.fromEntries(Object.entries(BLOCKS).map(([k, v]) => [k, v.title])) as Record<BlockKey, string>;
 
-export function BudgetActions({ month }: { month: MonthKey }) {
+export function BudgetActions({ month, onOpenTemplate }: { month: MonthKey; onOpenTemplate: () => void }) {
   const { data, update } = useStore();
   const [open, setOpen] = useState(false);
   const md = data.months[month];
@@ -98,6 +105,10 @@ export function BudgetActions({ month }: { month: MonthKey }) {
           </>
         )}
       </div>
+      <div className="btn-outline" onClick={onOpenTemplate}>
+        <Icon name="note" size={15} />
+        Modèle
+      </div>
       <div className="btn-outline" onClick={exportCsv}>
         <Icon name="download" size={15} />
         Exporter CSV
@@ -112,7 +123,6 @@ export function BudgetScreen({ month, onOpenGoals, onOpenOperations }: { month: 
   const locked = isMonthLocked(data, month);
   const today = isoDate();
   const s = monthSummary(data, ledger, month);
-  const [availableInfo, setAvailableInfo] = useState<DOMRect | null>(null);
   // « Masquer le réel »: focus on the budget while planning; display only, remembered on this device.
   const [hideActual, setHideActual] = useState(() => localStorage.getItem('budget.hideActual') === '1');
   const toggleHideActual = () =>
@@ -127,6 +137,16 @@ export function BudgetScreen({ month, onOpenGoals, onOpenOperations }: { month: 
       localStorage.setItem('budget.highlightLeft', v ? '0' : '1');
       return !v;
     });
+  // « Réordonner les lignes »: display only, not remembered. Off again when the month changes,
+  // and off as soon as the month cannot be edited (spec 0055, RG1, RG9).
+  const [reorderOn, setReorderOn] = useState(false);
+  const [reorderSeenMonth, setReorderSeenMonth] = useState(month);
+  if (reorderSeenMonth !== month) {
+    // Another month: the mode goes off, and stays off when coming back to a month already visited.
+    setReorderSeenMonth(month);
+    setReorderOn(false);
+  }
+  const reorder = reorderOn && !locked && !uninit;
   const leftKeys = highlightLeft && !uninit ? leftLineKeys(data, month, today) : undefined;
   // « Fond de secours »: the first `amount` goal of the current year (spec 0032, Q2); nothing to show without one.
   const emergencyGoal = firstGoalOfKind(data, 'amount');
@@ -168,35 +188,36 @@ export function BudgetScreen({ month, onOpenGoals, onOpenOperations }: { month: 
             </span>
             Surligner le reste à sortir
           </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={reorder}
+            className={`switch${reorder ? ' is-on' : ''}`}
+            disabled={locked || uninit}
+            title={uninit ? 'Le mois n’est pas initialisé : rien à réordonner' : locked ? 'Le mois est clôturé : il est en lecture seule' : 'Déplacer les lignes des blocs pour les ordonner'}
+            onClick={() => setReorderOn(!reorder)}
+          >
+            <span className="switch-track">
+              <span className="switch-thumb" />
+            </span>
+            Réordonner les lignes
+          </button>
         </CashMonthBlock>
         <div className="summary">
           <div className="panel kpi kpi-hero">
             <div className="kpi-label">Reste à placer</div>
             <div className="kpi-hero-value">{money(s.remaining)}</div>
-            {s.availableReal !== null && (
-              <div
-                className="kpi-sub"
-                style={{ color: s.availableReal < 0 ? BAD : undefined, cursor: 'pointer' }}
-                title="Cliquer pour voir le détail du calcul"
-                onClick={e => setAvailableInfo(e.currentTarget.getBoundingClientRect())}
-              >
-                Disponible (réel) {money(s.availableReal)}
-              </div>
-            )}
-            {availableInfo && (
-              <DetailsBubble title="Disponible (réel)" text={availableRealText(data, month)} rect={availableInfo} onClose={() => setAvailableInfo(null)} />
-            )}
           </div>
           <GapKpi
             label="Écart dépenses"
-            text={`Budget − réel, sur les crédits, les dépenses fixes et les dépenses variables.\n\nUne ligne sans réel compte à son budget (écart nul), comme à la validation du mois. Les revenus ne sont pas concernés.\n\nPositif : vous dépensez moins que prévu. Négatif : vous dépensez plus que prévu.`}
+            text={gapText(data, month, ['cre', 'fix', 'var'], 'expense')}
             value={s.expenseGap}
             positive="Moins dépensé que prévu"
             negative="Plus dépensé que prévu"
           />
           <GapKpi
             label="Écart épargne"
-            text={`Réel − budget, sur les épargnes et les placements.\n\nUne ligne sans réel compte à son budget (écart nul). Les allocations d’enveloppes comptent à leur budget : elles n’ajoutent aucun écart.\n\nPositif : vous épargnez plus que prévu. Négatif : vous épargnez moins que prévu.`}
+            text={gapText(data, month, ['epa', 'inv'], 'savings')}
             value={s.savingsGap}
             positive="Plus épargné que prévu"
             negative="Moins épargné que prévu"
@@ -227,20 +248,21 @@ export function BudgetScreen({ month, onOpenGoals, onOpenOperations }: { month: 
 
         <div className="budget-grid">
           <div className="budget-col">
-            <BlockCard block="rev" month={month} locked={locked || uninit} today={today} hideActual={hideActual} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
-            <BlockCard block="cre" month={month} locked={locked || uninit} today={today} hideActual={hideActual} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
+            <BlockCard block="rev" month={month} locked={locked || uninit} today={today} hideActual={hideActual} reorder={reorder} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
+            <BlockCard block="cre" month={month} locked={locked || uninit} today={today} hideActual={hideActual} reorder={reorder} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
             <GoalsCard onOpenGoals={onOpenGoals} />
           </div>
           <div className="budget-col">
-            <BlockCard block="fix" month={month} locked={locked || uninit} today={today} hideActual={hideActual} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
-            <BlockCard block="var" month={month} locked={locked || uninit} today={today} hideActual={hideActual} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
+            <BlockCard block="fix" month={month} locked={locked || uninit} today={today} hideActual={hideActual} reorder={reorder} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
+            <BlockCard block="var" month={month} locked={locked || uninit} today={today} hideActual={hideActual} reorder={reorder} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
           </div>
           <div className="budget-col">
-            <BlockCard block="epa" month={month} locked={locked || uninit} today={today} hideActual={hideActual} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
-            <BlockCard block="inv" month={month} locked={locked || uninit} today={today} hideActual={hideActual} leftKeys={leftKeys} onOpenOperations={onOpenOperations} strip={{ label: 'Total global', value: money(s.investTotal), color: 'oklch(0.4 0.1 250)' }} />
+            <BlockCard block="epa" month={month} locked={locked || uninit} today={today} hideActual={hideActual} reorder={reorder} leftKeys={leftKeys} onOpenOperations={onOpenOperations} />
+            <BlockCard block="inv" month={month} locked={locked || uninit} today={today} hideActual={hideActual} reorder={reorder} leftKeys={leftKeys} onOpenOperations={onOpenOperations} strip={{ label: 'Total global', value: money(s.investTotal), color: 'oklch(0.4 0.1 250)' }} />
+            <AccountTransfersCard month={month} today={today} />
           </div>
           <div className="budget-col">
-            <EnvelopesCompact month={month} locked={locked || !data.months[month]?.initialized} />
+            <EnvelopesCompact month={month} locked={locked || !data.months[month]?.initialized} onOpenOperations={onOpenOperations} />
             <ComingUpCard month={month} today={today} />
           </div>
         </div>
@@ -254,8 +276,8 @@ function GapKpi({ label, text, value, positive, negative }: { label: string; tex
   const color = value > 0 ? GOOD : value < 0 ? BAD : undefined;
   const [info, setInfo] = useState<DOMRect | null>(null);
   return (
-    <div className="panel kpi">
-      <div className="kpi-label" style={{ cursor: 'pointer' }} title="Cliquer pour voir l’explication" onClick={e => setInfo(e.currentTarget.getBoundingClientRect())}>{label}</div>
+    <div className="panel kpi" style={{ cursor: 'pointer' }} title="Cliquer pour voir le détail du calcul" onClick={e => setInfo(e.currentTarget.getBoundingClientRect())}>
+      <div className="kpi-label">{label}</div>
       {info && <DetailsBubble title={label} text={text} rect={info} onClose={() => setInfo(null)} />}
       <div className="kpi-value" style={{ color }}>{money(value, true)}</div>
       {value !== 0 && <div className="kpi-sub" style={{ color }}>{value > 0 ? positive : negative}</div>}
@@ -277,24 +299,45 @@ function Kpi({ label, hue, value, sub }: { label: string; hue: number; value: st
 }
 
 /** Explanation of the « Disponible (réel) » figure: the terms of its formula with the month's values. */
-function availableRealText(d: BudgetData, m: MonthKey): string {
-  const b = availableRealBreakdown(d, m);
-  if (!b) return '';
-  const lines = [`Reste à placer prévu : ${money(b.remaining)}`];
-  if (b.elsewhere !== 0) lines.push(`− revenus budgétés hors compte principal : ${money(b.elsewhere)}`);
-  lines.push(`+ écarts des revenus du compte principal (réel − budget) : ${money(b.mainGaps, true)}`);
-  lines.push(`− écarts épargne et placements (réel − budget) : ${money(b.paidIn, true)}`);
-  lines.push(`= Disponible (réel) : ${money(b.total)}`);
-  lines.push('', b.total < 0 ? 'Négatif : vous avez placé plus que ce que le mois permet, ou perçu moins que prévu.' : 'C’est ce que vous pouvez encore placer maintenant.');
-  return lines.join('\n');
+function historyText(d: BudgetData, m: MonthKey, key: string): string {
+  const h = lineHistory(d, m, key);
+  const year = parseMonth(m).year;
+  return [`Budget cumulé ${year} : ${money(h.cumulBudget)}`, `Réel cumulé ${year} : ${money(h.cumul)}`, `Solde mois préc. : ${h.prevGap === null ? '—' : money(h.prevGap, true)}`].join('\n');
 }
 
-function BlockCard({ block, month, locked, today, strip, hideActual, leftKeys, onOpenOperations }: { block: BlockKey; hideActual: boolean; leftKeys?: Set<string>; month: MonthKey; locked: boolean; today: string; onOpenOperations: (f: OperationsFocus) => void; strip?: { label: string; value: string; color: string } }) {
+/** Explanation of an « Écart » figure: the sign convention, then the gap of each block and of each line that deviates from its budget. */
+function gapText(d: BudgetData, m: MonthKey, blocks: BlockKey[], kind: 'expense' | 'savings'): string {
+  const gapOf = (l: { budget: number; actual: number | null }) => (kind === 'expense' ? l.budget - (l.actual ?? l.budget) : (l.actual ?? l.budget) - l.budget);
+  const lines = budgetLines(d, m);
+  const out = [kind === 'expense' ? 'Budget − réel, sur les crédits, les dépenses fixes et les dépenses variables.' : 'Réel − budget, sur les épargnes et les placements.', ''];
+  let total = 0;
+  for (const b of blocks) {
+    const inBlock = lines.filter(l => l.block === b);
+    const gap = round2(inBlock.reduce((a, l) => a + gapOf(l), 0));
+    total += gap;
+    out.push(`Bloc ${BLOCK_TITLES[b]} : ${money(gap, true)}`);
+    for (const l of inBlock) {
+      const g = round2(gapOf(l));
+      if (g !== 0) out.push(`↳ ${l.name} (${money(l.budget)} → ${money(l.actual ?? l.budget)}) : ${money(g, true)}`);
+    }
+  }
+  out.push(`= Écart ${kind === 'expense' ? 'dépenses' : 'épargne'} : ${money(round2(total), true)}`, '');
+  out.push('Une ligne sans réel compte à son budget (écart nul).' + (kind === 'expense' ? ' Les revenus ne sont pas concernés.' : ' Les allocations d’enveloppes comptent à leur budget : elles n’ajoutent aucun écart.'));
+  out.push(kind === 'expense' ? 'Positif = vous dépensez moins que prévu. Négatif = vous dépensez plus que prévu.' : 'Positif = vous épargnez plus que prévu. Négatif = vous épargnez moins que prévu.');
+  return out.join('\n');
+}
+
+function BlockCard({ block, month, locked, today, strip, hideActual, reorder, leftKeys, onOpenOperations }: { block: BlockKey; hideActual: boolean; reorder: boolean; leftKeys?: Set<string>; month: MonthKey; locked: boolean; today: string; onOpenOperations: (f: OperationsFocus) => void; strip?: { label: string; value: string; color: string } }) {
   const { data, ledger, update } = useStore();
-  const { editing, setEditing, openMenu } = useUi();
-  const [hover, setHover] = useState<string | null>(null);
+  const { setEditing, openMenu } = useUi();
   const [details, setDetails] = useState<{ key: string; rect: DOMRect } | null>(null);
   const [horizonOpen, setHorizonOpen] = useState(false);
+  // Key of the line whose annotation is being added (modal with the operations to tick) or whose annotated operations are listed (spec 0047).
+  const [annotating, setAnnotating] = useState<string | null>(null);
+  const [annotList, setAnnotList] = useState<string | null>(null);
+  const operationAnnotation = useOperationAnnotation();
+  // Drag and drop / keyboard reordering of the lines, in the month (and the model, spec 0055).
+  const reorderer = useRowReorder((key, toIndex) => update(d => void moveLine(d, month, key, toIndex)));
   useEffect(() => {
     if (!horizonOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setHorizonOpen(false);
@@ -302,13 +345,20 @@ function BlockCard({ block, month, locked, today, strip, hideActual, leftKeys, o
     return () => window.removeEventListener('keydown', onKey);
   }, [horizonOpen]);
   const meta = BLOCKS[block];
+  // Dedicated variable lines already spent on without a transfer to fund them: flagged in orange with an explanation.
+  const unfunded = unfundedSpentLines(data, month);
+  // Dedicated variable lines whose transfer sends less than their budget: flagged in blue.
+  const partial = partiallyFundedLines(data, month);
   // Revenues, credits and fixed expenses go through a bank account.
   const hasAccount = block === 'rev' || block === 'cre' || block === 'fix';
   // Savings and investments show an estimated balance instead of the gap, and can be tied to a dedicated account (spec 0007).
   const isSavings = block === 'epa' || block === 'inv';
-  const gridClass = `line-grid${isSavings ? ' is-balance' : ''}${hideActual ? ' no-actual' : ''}`;
+  // Only the savings block splits its real into transfers and expenses; investments keep Budget / Réel / Solde estimé.
+  const isSplit = block === 'epa';
+  const gridClass = `line-grid${isSplit ? ' is-sav' : isSavings ? ' is-balance' : ''}${hideActual ? ' no-actual' : ''}`;
   const all = monthLines(data, month);
-  const lines = all.filter(l => l.block === block);
+  // A transfer between accounts lives in its own card, not in the savings blocks (spec 0050, RG4, RG31).
+  const lines = all.filter(l => l.block === block && !isAccountTransfer(data, l));
   // Lines of an out-of-budget account stay listed but are left out of the totals.
   const totals = blockTotals(budgetLines(data, month), block);
   const sections: { label: string; lines: Line[] }[] = [];
@@ -321,7 +371,12 @@ function BlockCard({ block, month, locked, today, strip, hideActual, leftKeys, o
     if (sec) sec.lines.push(l);
     else sections.push({ label: l.section, lines: [l] });
   }
+  // Savings blocks split the real in two: what was transferred in (« Viré ») and what the dedicated accounts paid out (« Réel » of the expenses, negative).
+  const budgetedLines = lines.filter(l => isLineInBudget(data, l));
+  const sumOf = (f: (l: Line) => number | null) => budgetedLines.reduce((n, l) => n + (f(l) ?? 0), 0);
   const estimatedTotal = isSavings ? estimatedBalanceTotal(data, ledger, month, block) : 0;
+  const transferredTotal = isSplit ? sumOf(l => lineTransferredNet(data, month, l)) : 0;
+  const spentTotal = isSplit ? -sumOf(l => lineSpentNet(data, month, l)) : 0;
   if (offBudget.length) sections.push({ label: 'Hors budget', lines: offBudget });
   if (block === 'var') {
     const rest = totals.budget - totals.actual;
@@ -350,33 +405,49 @@ function BlockCard({ block, month, locked, today, strip, hideActual, leftKeys, o
           </div>
         )}
       </div>
+      {isSplit && (
+        <div className={`${gridClass} sav-groups`}>
+          <span />
+          <span className="sav-group is-in" style={{ gridColumn: hideActual ? 'span 1' : 'span 2' }}>↑ Virements</span>
+          {!hideActual && <span className="sav-group is-out">↓ Dépenses</span>}
+          {hideActual && <span />}
+        </div>
+      )}
       <div className={`${gridClass} line-head`}>
-        <span>Nom</span>
-        <span className="num pad">Budget</span>
-        {!hideActual && <span className="num pad">Réel</span>}
-        <span className="num">{block === 'var' ? 'Restant' : isSavings ? 'Solde estimé' : 'Écart'}</span>
+        <span>{isSplit ? 'Compte' : 'Nom'}</span>
+        <span className="num pad">{isSplit ? 'Prévu' : 'Budget'}</span>
+        {isSplit ? (hideActual ? <span className="num">Solde estimé</span> : <><span className="num pad">Viré</span><span className="num pad">Réel</span></>) : (
+          <>
+            {!hideActual && <span className="num pad">Réel</span>}
+            <span className="num">{block === 'var' ? 'Restant' : isSavings ? 'Solde estimé' : 'Écart'}</span>
+          </>
+        )}
       </div>
-      {sections.map(sec => (
+      {sections.map(sec => {
+        const zone = sec.lines.map(x => x.key);
+        return (
         <div key={sec.label}>
           {sec.label && <div className="block-section">{sec.label}</div>}
           {sec.lines.map(l => {
             // A variable line shows what is left to spend; an empty actual shows the whole budget in grey (spec 0008, RG9, RG11).
             const gap = block === 'var' ? lineRemaining(l) : lineGap(l);
             const est = isSavings ? estimatedBalance(data, ledger, month, l) : null;
-            const rowEditing = !!editing?.endsWith(':' + l.key);
-            const hist = hover === l.key && !rowEditing ? lineHistory(data, month, l.key) : null;
-            return (
+            const transferred = isSplit ? lineTransferredNet(data, month, l) : null;
+            const spent = isSplit ? lineSpentNet(data, month, l) : null;
+            // Operations of the month attached to the line that carry an annotation (spec 0047, RG10).
+            const annotated = annotatedOperations(data, month, l);
+            const row = (
               <div
                 key={l.key}
-                className={`${gridClass} line-row${block === 'var' ? ' is-roomy' : ''}${isLineInBudget(data, l) ? '' : ' is-off-budget'}${leftKeys?.has(l.key) ? ' is-left' : ''}`}
-                onMouseEnter={() => setHover(l.key)}
-                onMouseLeave={() => setHover(null)}
+                inert={reorder}
+                className={`${gridClass} line-row${block === 'var' ? ' is-roomy' : ''}${isLineInBudget(data, l) ? '' : ' is-off-budget'}${leftKeys?.has(l.key) ? ' is-left' : ''}${unfunded.has(l.key) ? ' is-unfunded' : ''}${partial.has(l.key) ? ' is-partial' : ''}`}
                 onContextMenu={e => {
                   setDetails(null);
-                  setHover(null);
                   const rect = e.currentTarget.getBoundingClientRect();
                   openMenu(e, l.name, [
-                    ...(lineTooltip(data, month, l, today) ? [{ label: 'Détails', onSelect: () => setDetails({ key: l.key, rect }) }] : []),
+                    { label: 'Détails', onSelect: () => setDetails({ key: l.key, rect }) },
+                    // Spec 0047, RG6, RG8: an annotation changes no figure, so this entry stays available on a locked month, and whatever the existing ones.
+                    { label: 'Ajouter une annotation', onSelect: () => setAnnotating(l.key) },
                     ...(locked ? [] : [{ label: 'Supprimer la ligne', danger: true, onSelect: () => update(d => deleteLine(d, month, l.key)) }]),
                   ]);
                 }}
@@ -398,6 +469,25 @@ function BlockCard({ block, month, locked, today, strip, hideActual, leftKeys, o
                       <Icon name="lock" size={11} />
                     </span>
                   )}
+                  {(unfunded.has(l.key) || partial.has(l.key)) && (
+                    <div className="line-flags">
+                    {unfunded.has(l.key) && (
+                      <span className="unfunded-badge" title={`Dépenses déjà saisies (${money(unfunded.get(l.key)!)}) alors qu’aucun virement ne finance cette ligne : le compte a payé avec de l’argent qu’il n’a pas encore reçu. Le budget reste à virer (« À venir »).`}>
+                        Non financée
+                      </span>
+                    )}
+                    {partial.has(l.key) && (
+                      <span className="partial-badge" title={`${partial.get(l.key)!.label} : ${money(partial.get(l.key)!.amount)} viré pour un budget de ${money(partial.get(l.key)!.budget)}. Il manque ${money(partial.get(l.key)!.missing)} à virer.`}>
+                        Financée en partie · manque {money(partial.get(l.key)!.missing)}
+                      </span>
+                    )}
+                    </div>
+                  )}
+                  {annotated.length > 0 && (
+                    <button type="button" className="annot-badge" title={annotationsTooltip(annotated)} aria-label={`Annotations des opérations de ${l.name}`} onClick={() => setAnnotList(l.key)}>
+                      <Icon name="note" size={12} />
+                    </button>
+                  )}
                   {block !== 'var' && <LineScheduleMeta month={month} line={l} locked={locked} today={today} />}
                   <LineQuickEntry month={month} line={l} locked={locked || !data.months[month]?.initialized} />
                 </div>
@@ -407,16 +497,47 @@ function BlockCard({ block, month, locked, today, strip, hideActual, leftKeys, o
                     {money(l.budget)}
                   </EditableAmount>
                 </div>
+                {isSplit ? (
+                  !hideActual && (
+                    <>
+                      {/* « Viré »: the transfers aimed at the line. Clicking opens them in the Opérations tab. */}
+                      <div className="rel">
+                        <div
+                          className={`cell is-readonly${transferred !== null ? ' has-actual' : ''}`}
+                          style={{ color: transferred === null ? MUTED : undefined, cursor: transferred !== null ? 'pointer' : undefined }}
+                          aria-describedby={`entries:${l.key}`}
+                          title={est ? `Solde estimé : ${money(est.value)}` : undefined}
+                          onClick={transferred !== null ? () => onOpenOperations({ movementLine: l.key, label: l.name }) : undefined}
+                        >
+                          {transferred === null ? '—' : money(transferred)}
+                        </div>
+                        <span className="sr-only" id={`entries:${l.key}`}>{lineEntriesNote(data, month, l)}</span>
+                      </div>
+                      {/* « Réel » of the expenses: what the dedicated account paid out (operations assigned to it, spec 0028), shown as a negative. */}
+                      <div className="rel">
+                        <div
+                          className={`cell is-readonly${spent ? ' is-spent' : ''}`}
+                          style={{ color: spent === null ? MUTED : undefined, cursor: spent !== null ? 'pointer' : undefined }}
+                          title={spent === null ? undefined : 'Dépensé depuis ce compte (opérations rattachées) : cliquer pour les voir'}
+                          onClick={spent !== null ? () => onOpenOperations({ movementLine: l.key, tab: 'ops', label: l.name }) : undefined}
+                        >
+                          {spent === null ? '—' : money(-spent)}
+                        </div>
+                      </div>
+                    </>
+                  )
+                ) : (
+                  <>
                 {!hideActual && (
                 <div className="rel">
                   {/* Read only (spec 0019, RG19, RG24): the actual is the sum of the entries of the line. Its count is in the tooltip of the row;
                       screen readers get the same text through a visually hidden span (no layout effect). */}
-                  {/* Clicking an actual opens the Opérations tab filtered on the entries of the line (savings blocks are transfers, not operations). */}
+                  {/* Clicking an actual opens the Opérations tab filtered on the entries of the line (savings blocks: the transfers aimed at the line). */}
                   <div
                     className={`cell is-readonly${l.actual !== null ? ' has-actual' : ''}`}
-                    style={{ color: l.actual === null ? MUTED : undefined, cursor: l.actual !== null && !isSavings ? 'pointer' : undefined }}
+                    style={{ color: l.actual === null ? MUTED : undefined, cursor: l.actual !== null ? 'pointer' : undefined }}
                     aria-describedby={`entries:${l.key}`}
-                    onClick={l.actual !== null && !isSavings ? () => onOpenOperations({ type: block === 'var' ? 'var' : block === 'rev' ? 'rev' : 'fix', target: l.key, label: l.name }) : undefined}
+                    onClick={l.actual !== null ? () => onOpenOperations(isSavings ? { movementLine: l.key, label: l.name } : { type: block === 'var' ? 'var' : block === 'rev' ? 'rev' : 'fix', target: l.key, label: l.name }) : undefined}
                   >
                     {l.actual === null ? '—' : money(l.actual)}
                   </div>
@@ -432,45 +553,67 @@ function BlockCard({ block, month, locked, today, strip, hideActual, leftKeys, o
                     {gap === null ? '—' : gap === 0 ? money(0) : money(gap, true)}
                   </div>
                 )}
-                {details?.key === l.key && (
-                  <DetailsBubble title={l.name} text={[lineTooltip(data, month, l, today), lineEntryDetails(data, month, l)].filter(Boolean).join('\n\n')} rect={details.rect} onClose={() => setDetails(null)} />
+                  </>
                 )}
-                {hist && (
-                  <div className="popover">
-                    <div className="popover-title">{l.name}</div>
-                    <div className="popover-row">
-                      <span>Budget cumulé {parseMonth(month).year}</span>
-                      <b>{money(hist.cumulBudget)}</b>
-                    </div>
-                    <div className="popover-row">
-                      <span>Réel cumulé {parseMonth(month).year}</span>
-                      <b>{money(hist.cumul)}</b>
-                    </div>
-                    <div className="popover-row">
-                      <span>Solde mois préc.</span>
-                      <b>{hist.prevGap === null ? '—' : money(hist.prevGap, true)}</b>
-                    </div>
+                {isSplit && hideActual && (
+                  <div className="num gap" style={{ color: est && est.value < 0 ? BAD : undefined }}>
+                    {est ? money(est.value) : '—'}
                   </div>
+                )}
+                {annotating === l.key && (
+                  <AnnotationAddModal
+                    title={`Annotation — ${l.name} · ${monthLabel(month)}`}
+                    operations={attachedOperations(data, month, l)}
+                    overwrites={refs => alreadyAnnotated(data, refs)}
+                    onSave={(refs, text) => update(d => void annotateOperations(d, refs, text))}
+                    onClose={() => setAnnotating(null)}
+                  />
+                )}
+                {annotList === l.key && annotated.length > 0 && (
+                  <>
+                    <AnnotationListModal
+                      title={`Annotations — ${l.name} · ${monthLabel(month)}`}
+                      operations={annotated}
+                      onEdit={o => operationAnnotation.open({ kind: o.kind, id: o.id }, o.label, o.annotation)}
+                      onRemove={o => update(d => void setOperationAnnotation(d, { kind: o.kind, id: o.id }, ''))}
+                      onClose={() => setAnnotList(null)}
+                    />
+                    {operationAnnotation.modal}
+                  </>
+                )}
+                {details?.key === l.key && (
+                  <DetailsBubble title={l.name} text={[historyText(data, month, l.key), lineTooltip(data, month, l, today), lineEntryDetails(data, month, l)].filter(Boolean).join('\n\n')} rect={details.rect} onClose={() => setDetails(null)} />
                 )}
               </div>
             );
+            // While reordering, the row is inert (no edit, no menu) and wrapped with its handle and its drop target.
+            return reorder ? (
+              <div key={l.key} {...reorderer.item(l.key, zone)}>
+                {reorderer.handle(l.key, zone, l.name)}
+                {row}
+              </div>
+            ) : (
+              row
+            );
           })}
         </div>
-      ))}
+        );
+      })}
+      {reorder && reorderer.live}
       <div style={{ flex: 1 }} />
       <div className={`${gridClass} block-foot`}>
         <div className="rel">
           <div
-            className={`add-btn${locked ? ' is-disabled' : ''}`}
+            className={`add-btn${locked || reorder ? ' is-disabled' : ''}`}
             title="Ajouter une ligne"
-            onClick={locked ? undefined : block === 'epa' ? () => setHorizonOpen(o => !o) : () => add()}
+            onClick={locked || reorder ? undefined : block === 'epa' ? () => setHorizonOpen(o => !o) : () => add()}
           >
             <span className="add-icon">
               <Icon name="plus" size={13} stroke={3} />
             </span>
             <span>Ajouter</span>
           </div>
-          {horizonOpen && !locked && (
+          {horizonOpen && !locked && !reorder && (
             <>
               <div className="backdrop" onClick={() => setHorizonOpen(false)} />
               <div className="popmenu horizon-menu">
@@ -491,15 +634,30 @@ function BlockCard({ block, month, locked, today, strip, hideActual, leftKeys, o
           )}
         </div>
         <div className="num pad">{money(totals.budget)}</div>
-        {!hideActual && <div className="num pad">{money(totals.actual)}</div>}
-        {isSavings ? (
-          <div className="num" style={{ color: estimatedTotal < 0 ? BAD : undefined }} title="Somme des soldes estimés (un compte dédié commun n’est compté qu’une fois)">
-            {money(estimatedTotal)}
-          </div>
+        {isSplit ? (
+          hideActual ? (
+            <div className="num" style={{ color: estimatedTotal < 0 ? BAD : undefined }} title="Somme des soldes estimés (un compte dédié commun n’est compté qu’une fois)">
+              {money(estimatedTotal)}
+            </div>
+          ) : (
+            <>
+              <div className="num pad">{money(transferredTotal)}</div>
+              <div className="num pad" style={{ color: spentTotal < 0 ? BAD : undefined }}>{money(spentTotal)}</div>
+            </>
+          )
         ) : (
-          <div className="num" style={{ color: totals.gap >= 0 ? GOOD : BAD }}>
-            {money(totals.gap, true)}
-          </div>
+          <>
+            {!hideActual && <div className="num pad">{money(totals.actual)}</div>}
+            {isSavings ? (
+              <div className="num" style={{ color: estimatedTotal < 0 ? BAD : undefined }} title="Somme des soldes estimés (un compte dédié commun n’est compté qu’une fois)">
+                {money(estimatedTotal)}
+              </div>
+            ) : (
+              <div className="num" style={{ color: totals.gap >= 0 ? GOOD : BAD }}>
+                {money(totals.gap, true)}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
@@ -639,7 +797,7 @@ function splitRefusalError(refusal: EnvelopeSplitRefusal, allocation: number, cu
   }
 }
 
-function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean }) {
+function EnvelopesCompact({ month, locked, onOpenOperations }: { month: MonthKey; locked: boolean; onOpenOperations: (f: OperationsFocus) => void }) {
   const { data, ledger, update } = useStore();
   const { editing, setEditing } = useUi();
   const [warned, setWarned] = useState(false);
@@ -651,10 +809,13 @@ function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean 
   const alerts = envelopeAlerts(data, ledger, year, m0);
   const alloc = monthAlloc(data, month);
   const vio = tone(HUE.epa);
+  const figures = data.envelopes.map(e => envelopeAllocationFigures(data, ledger, e.id, month));
+  const totalVirtual = round2(figures.reduce((a, f) => a + (f?.virtualAllocation ?? 0), 0));
+  const totalCash = round2(figures.reduce((a, f) => a + (f?.cashAllocation ?? 0), 0));
   const alertText = alerts
     .map(a => {
       const env = data.envelopes.find(e => e.id === a.envelopeId)!;
-      const what = a.labels.length === 1 ? a.labels[0] : env.name;
+      const what = a.labels.length === 1 ? a.labels[0] : envelopeLabel(env);
       return `${what} ${money(a.planned)} prévu, il manque ~${money(a.missing)}`;
     })
     .join(' · ');
@@ -666,7 +827,6 @@ function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean 
         </div>
         <div className="block-title">Enveloppes</div>
         <div style={{ flex: 1 }} />
-        <EnvelopesTotal month={month} />
         {alerts.length > 0 && (
           <div className="alert-pill">
             <Icon name="alert" size={12} stroke={2.8} />
@@ -689,7 +849,7 @@ function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean 
             >
               <div className="env-tile-head">
                 <EditableText id={`en:${e.id}`} value={e.name} onCommit={name => update(d => void renameEnvelope(d, e.id, name))} className="env-tile-name" inputClassName="cell-input is-text">
-                  {e.name}
+                  {envelopeLabel(e)}
                 </EditableText>
                 {warn && <span className="warn-dot" />}
                 <AccountDot account={data.accounts.find(a => a.id === e.accountId)} />
@@ -699,10 +859,6 @@ function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean 
                 const f = envelopeAllocationFigures(data, ledger, e.id, month);
                 const cash = f?.cashAllocation ?? 0;
                 const virtualAlloc = f?.virtualAllocation ?? 0;
-                const bank = ledger.envMonth(e.id, month)?.balance ?? 0;
-                const tip = f
-                  ? `Virtuel : dépensé ${money(f.virtualSpent)} sur ${money(f.virtualAllocation)}${f.cashAllocation > 0 || f.cashSpent !== 0 ? ` · Espèces : dépensé ${money(f.cashSpent)} sur ${money(f.cashAllocation)}` : ''} · Solde virtuel ${money(bank)}${cash > 0 || f.cashSpent !== 0 || envelopeCash(data, e.id, month) > 0 ? ` · Solde espèces ${money(envelopeCash(data, e.id, month))}` : ''}`
-                  : '';
                 return (
                   <>
                     <div className="env-tile-modes">
@@ -717,15 +873,29 @@ function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean 
                         </div>
                       )}
                     </div>
-                    {f?.showBar && (
-                      <div className="has-tip" data-tip={tip}>
-                        <div className={`progress dash-bar is-split${f.overrun > 0 ? ' is-over' : ''}`} style={{ background: vio.soft }}>
-                          <div style={{ width: `${f.virtualPct}%`, background: f.overrun > 0 ? 'oklch(0.62 0.18 25)' : vio.base }} />
-                          <div className="is-cash-spent" style={{ width: `${f.cashPct}%` }} />
-                        </div>
-                      </div>
-                    )}
                   </>
+                );
+              })()}
+              {(() => {
+                // Transfers that credited the envelope this month: click opens them, hover gives the detail (partial or not, amount, date).
+                const funding = envelopeFunding(data, month, e.id);
+                if (!funding) return null;
+                const day = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+                const detail = [
+                  funding.partial ? `Financée en partie : ${money(funding.received)} viré pour ${money(funding.planned)} prévus. Il manque ${money(funding.missing)}.` : `Financée : ${money(funding.received)} viré pour ${money(funding.planned)} prévus.`,
+                  ...funding.transfers.map(t => `${day(t.date)} · ${t.label} · ${money(t.amount)}`),
+                  'Cliquer pour voir les virements.',
+                ].join('\n');
+                return (
+                  <button
+                    type="button"
+                    className={`env-funding-badge${funding.partial ? ' is-partial' : ''}`}
+                    title={detail}
+                    aria-label={`Virements de l’enveloppe ${e.name}`}
+                    onClick={ev => { ev.stopPropagation(); onOpenOperations({ accountId: e.accountId, tab: 'transferts', label: e.name }); }}
+                  >
+                    {funding.partial ? `Viré en partie · manque ${money(funding.missing)}` : `✓ Viré ${money(funding.received)} · ${day(funding.transfers[funding.transfers.length - 1].date)}`}
+                  </button>
                 );
               })()}
               {canEdit && editing === `ea:${e.id}` ? (
@@ -746,7 +916,6 @@ function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean 
                   const f = envelopeAllocationFigures(data, ledger, e.id, month);
                   return (
                     <>
-                      {f?.showBar && f.overrun > 0 && <div className="env-tile-over">dépassé de {money(f.overrun)}</div>}
                       <div className="env-tile-line">
                         {f?.showBar ? <div className="env-tile-alloc">dépensé <b>{money(f.spent)}</b></div> : <span />}
                         <div className="env-tile-alloc">
@@ -760,16 +929,19 @@ function EnvelopesCompact({ month, locked }: { month: MonthKey; locked: boolean 
             </div>
           );
         })}
-        <div
-          className={`env-add${data.envelopes.length % 2 === 0 ? ' is-row' : ''}`}
-          onClick={() => {
-            const id = newId('env');
-            update(d => void addEnvelope(d, id));
-            setEditing(`en:${id}`);
-          }}
-        >
-          <Icon name="plus" size={14} stroke={3} />
-          Ajouter
+        <div className={`env-total${data.envelopes.length % 2 === 0 ? ' is-row' : ''}`}>
+          <div className="env-tile-mode">
+            <span className="env-tile-mode-label"><span aria-hidden>💳</span>Total virtuel</span>
+            <span className="env-tile-solde">{money(totalVirtual)}</span>
+          </div>
+          <div className="env-tile-mode">
+            <span className="env-tile-mode-label"><span aria-hidden>💵</span>Total espèces</span>
+            <span className="env-tile-solde">{money(totalCash)}</span>
+          </div>
+          <div className="env-tile-mode">
+            <span className="env-tile-mode-label"><span aria-hidden>Σ</span>Total</span>
+            <span className="env-tile-solde">{money(round2(totalVirtual + totalCash))}</span>
+          </div>
         </div>
       </div>
     </div>

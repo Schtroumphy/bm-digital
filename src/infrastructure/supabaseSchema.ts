@@ -2,7 +2,8 @@ import type { Database } from '../domain/database.types';
 
 type Tables = Database['public']['Tables'];
 
-export type TableName = keyof Tables;
+/** Tables of the budget aggregate. `yearly_analyses` (spec 0058) is not part of it: `supabaseAnalysisCache.ts` reads and writes it on its own. */
+export type TableName = Exclude<keyof Tables, 'yearly_analyses'>;
 /** A row as the app writes it: `user_id` is filled in by the database (`auth.uid()`). */
 export type InsertRow<T extends TableName> = Tables[T]['Insert'];
 /** A row as the database returns it. */
@@ -18,6 +19,8 @@ export type ReadRows = { [T in TableName]: SelectRow<T>[] };
 export const TABLE_ORDER: readonly TableName[] = [
   'settings',
   'bank_accounts',
+  'categories',
+  'category_budgets',
   'envelopes',
   'template_lines',
   'months',
@@ -47,6 +50,8 @@ export const TABLE_ORDER: readonly TableName[] = [
 export const TABLE_KEYS: Record<TableName, readonly string[]> = {
   settings: [],
   bank_accounts: ['id'],
+  categories: ['id'],
+  category_budgets: ['category_id', 'month'],
   envelopes: ['id'],
   template_lines: ['key'],
   months: ['month'],

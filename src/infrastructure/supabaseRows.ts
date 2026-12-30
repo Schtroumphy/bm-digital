@@ -1,5 +1,5 @@
 import type {
-  AccountBalanceEntry, AccountMovement, Adjustment, CashAdjustment, ImportAccountLink, ImportNature, ImportRule, ImportTarget, BankAccount, BlockKey, BudgetData, SimBlockKey, Simulation, Envelope, EnvHistory, ExecMode, Line, LineCheck,
+  AccountBalanceEntry, AccountMovement, Adjustment, CashAdjustment, ImportAccountLink, ImportNature, ImportRule, ImportTarget, BankAccount, BlockKey, Category, CategoryBudget, BudgetData, SimBlockKey, Simulation, Envelope, EnvHistory, ExecMode, Line, LineCheck,
   MonthData, MovementTarget, Goal, GoalKind, GoalScope, PayMode, PlannedItem, TemplateLine, Transaction, Transfer, TxType, YearClose, AccountKind,
 } from '../domain/types';
 import { emptyRows, type ReadRows, type SelectRow, type TableRows } from './supabaseSchema';
@@ -45,8 +45,14 @@ export function toRows(d: BudgetData): TableRows {
     emergency_due: orNull(d.settings.emergencyDue),
     invest_due: orNull(d.settings.investDue),
     goals_migrated: d.settings.goalsMigrated === true,
+    // « Liste jamais initialisée » (absente) se distingue d'une « liste vidée » (spec 0046, RG2).
+    categories_initialized: d.categories !== undefined,
     start_date: orNull(d.settings.startDate),
   });
+
+  (d.categories ?? []).forEach((c, position) => rows.categories.push({ id: c.id, name: c.name, hue: c.hue, emoji: c.emoji ?? null, position }));
+
+  (d.categoryBudgets ?? []).forEach(b => rows.category_budgets.push({ category_id: b.categoryId, month: b.month, amount: b.amount }));
 
   (d.goals ?? []).forEach(g =>
     rows.goals.push({
@@ -81,6 +87,8 @@ export function toRows(d: BudgetData): TableRows {
       kind: orNull(a.kind),
       envelope_id: orNull(a.envelopeId),
       opening_confirmed: orNull(a.openingConfirmed),
+      joint: orNull(a.joint),
+      favorite: orNull(a.favorite),
       position,
     }),
   );
@@ -92,6 +100,7 @@ export function toRows(d: BudgetData): TableRows {
       hue: e.hue,
       cash: e.openingCash, // the column keeps its name; since spec 0026 it holds the opening cash balance
       account_id: e.accountId,
+      emoji: e.emoji ?? null,
       template_alloc: orNull(d.template.envAlloc[e.id]),
       position,
     }),
@@ -173,11 +182,13 @@ export function toRows(d: BudgetData): TableRows {
       fingerprint: orNull(t.fingerprint),
       rank: orNull(t.rank),
       category: orNull(t.category),
-      detail: orNull(t.detail),
+      category_id: orNull(t.categoryId),
+      annotation: orNull(t.annotation),
       bank_date: orNull(t.bankDate),
       source: orNull(t.source),
       pay_mode: orNull(t.payMode),
       assigned_account_id: orNull(t.assignedAccountId),
+      transfer_line_key: orNull(t.transferLineKey),
       off_budget: orNull(t.offBudget),
       flagged: orNull(t.flagged),
       position,
@@ -197,8 +208,9 @@ export function toRows(d: BudgetData): TableRows {
       fingerprint: orNull(m.fingerprint),
       rank: orNull(m.rank),
       category: orNull(m.category),
-      detail: orNull(m.detail),
+      annotation: orNull(m.annotation),
       bank_date: orNull(m.bankDate),
+      pass_through: m.passThrough === true,
       credit_import_account_id: orNull(m.creditTrace?.importAccountId),
       credit_fingerprint: orNull(m.creditTrace?.fingerprint),
       credit_rank: orNull(m.creditTrace?.rank),
@@ -214,6 +226,7 @@ export function toRows(d: BudgetData): TableRows {
       pattern: r.pattern,
       nature: r.nature,
       target_kind: r.target?.kind ?? null,
+      category_id: orNull(r.categoryId),
       target_id: !r.target ? null : r.target.kind === 'var' || r.target.kind === 'line' || r.target.kind === 'savings' ? r.target.key : r.target.id,
       position,
     }),
@@ -271,7 +284,7 @@ export function fromRows(rows: ReadRows): BudgetData | null {
   const envAlloc: Record<string, number> = {};
   const envelopes: Envelope[] = byPosition(rows.envelopes).map(e => {
     if (e.template_alloc !== null) envAlloc[e.id] = e.template_alloc;
-    return { id: e.id, name: e.name, hue: e.hue, openingCash: e.cash, accountId: e.account_id ?? '' };
+    return { id: e.id, name: e.name, hue: e.hue, openingCash: e.cash, accountId: e.account_id ?? '', ...(e.emoji ? { emoji: e.emoji } : {}) };
   });
 
   const lineOf = (r: SelectRow<'budget_lines'>): Line =>
@@ -361,6 +374,8 @@ export function fromRows(rows: ReadRows): BudgetData | null {
       kind: orUndefined(r.kind) as AccountKind | undefined,
       envelopeId: orUndefined(r.envelope_id),
       openingConfirmed: orUndefined(r.opening_confirmed),
+      joint: orUndefined(r.joint),
+      favorite: orUndefined(r.favorite),
     }),
   );
 
@@ -378,11 +393,13 @@ export function fromRows(rows: ReadRows): BudgetData | null {
       fingerprint: orUndefined(r.fingerprint),
       rank: orUndefined(r.rank),
       category: orUndefined(r.category),
-      detail: orUndefined(r.detail),
+      categoryId: orUndefined(r.category_id),
+      annotation: orUndefined(r.annotation),
       bankDate: orUndefined(r.bank_date),
       source: orUndefined(r.source),
       payMode: orUndefined(r.pay_mode) as PayMode | undefined,
       assignedAccountId: orUndefined(r.assigned_account_id),
+      transferLineKey: orUndefined(r.transfer_line_key),
       offBudget: r.off_budget ? true : undefined,
       flagged: r.flagged ? true : undefined,
     }),
@@ -401,8 +418,9 @@ export function fromRows(rows: ReadRows): BudgetData | null {
       fingerprint: orUndefined(r.fingerprint),
       rank: orUndefined(r.rank),
       category: orUndefined(r.category),
-      detail: orUndefined(r.detail),
+      annotation: orUndefined(r.annotation),
       bankDate: orUndefined(r.bank_date),
+      ...(r.pass_through ? { passThrough: true } : {}),
       creditTrace: r.credit_import_account_id !== null && r.credit_fingerprint !== null && r.credit_rank !== null && r.credit_bank_date !== null
         ? { importAccountId: r.credit_import_account_id, fingerprint: r.credit_fingerprint, rank: r.credit_rank, bankDate: r.credit_bank_date }
         : undefined,
@@ -414,7 +432,7 @@ export function fromRows(rows: ReadRows): BudgetData | null {
     const id = r.target_id;
     const target: ImportTarget | undefined =
       id === null ? undefined : r.target_kind === 'var' ? { kind: 'var', key: id } : r.target_kind === 'line' ? { kind: 'line', key: id } : r.target_kind === 'savings' ? { kind: 'savings', key: id } : r.target_kind === 'env' ? { kind: 'env', id } : { kind: 'account', id };
-    return { id: r.id, pattern: r.pattern, nature: r.nature as ImportNature, ...(target ? { target } : {}) };
+    return { id: r.id, pattern: r.pattern, nature: r.nature as ImportNature, ...(target ? { target } : {}), ...(r.category_id ? { categoryId: r.category_id } : {}) };
   });
 
   const importAccountLinks: ImportAccountLink[] = byPosition(rows.import_account_links).map(r => ({
@@ -451,6 +469,8 @@ export function fromRows(rows: ReadRows): BudgetData | null {
     envelopeId: r.envelope_id,
   }));
 
+  const categories: Category[] = byPosition(rows.categories).map(r => ({ id: r.id, name: r.name, hue: r.hue, ...(r.emoji ? { emoji: r.emoji } : {}) }));
+  const categoryBudgets: CategoryBudget[] = rows.category_budgets.map(r => ({ categoryId: r.category_id, month: r.month, amount: r.amount }));
   const goals: Goal[] = byPosition(rows.goals).map(r => {
     const params = (r.params ?? {}) as { accounts?: unknown; scope?: unknown };
     return compact({
@@ -491,6 +511,9 @@ export function fromRows(rows: ReadRows): BudgetData | null {
     ...(importAccountLinks.length ? { importAccountLinks } : {}),
     ...(adjustments.length ? { adjustments } : {}),
     ...(cashAdjustments.length ? { cashAdjustments } : {}),
+    // Liste présente (même vide) seulement si elle a été initialisée (spec 0046, RG2).
+    ...(s.categories_initialized ? { categories } : {}),
+    ...(categoryBudgets.length ? { categoryBudgets } : {}),
     ...(goals.length ? { goals } : {}),
     ...(simulations.length ? { simulations } : {}),
     planned,
