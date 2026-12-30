@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 
@@ -21,8 +21,8 @@ function DetailLine({ line }: { line: string }) {
   return <div className="details-line">{line}</div>;
 }
 
-/** Bubble of a line's details, beside the row (right if there is room, else left); closed by its cross, a click outside or Escape. Scrolls when taller than the screen. */
-export function DetailsBubble({ title, text, rect, onClose }: { title: string; text: string; rect: DOMRect; onClose: () => void }) {
+/** Bubble of details (a `text`, or `children` for a richer layout), beside the row (right if there is room, else left); closed by its cross, a click outside or Escape. Scrolls when taller than the screen. */
+export function DetailsBubble({ title, text, children, rect, onClose }: { title: string; text?: string; children?: ReactNode; rect: DOMRect; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();
@@ -42,12 +42,13 @@ export function DetailsBubble({ title, text, rect, onClose }: { title: string; t
     <div ref={ref} className="details-bubble" role="dialog" aria-label={title} style={{ left, top, width: BUBBLE_WIDTH, maxHeight: window.innerHeight - top - 8 }}>
       <div className="details-bubble-head">
         <div className="popover-title">{title}</div>
-        <div className="icon-btn" onClick={onClose}>
+        <button type="button" className="icon-btn" aria-label="Fermer" onClick={onClose}>
           <Icon name="close" size={14} />
-        </div>
+        </button>
       </div>
       <div className="details-bubble-body">
-        {text.split('\n\n').map((section, k) => (
+        {children}
+        {text?.split('\n\n').map((section, k) => (
           <div key={k} className="details-section">
             {section.split('\n').map((line, n) => (
               <DetailLine key={n} line={line} />

@@ -7,6 +7,7 @@ import { EntryDate } from '../components/EntryDate';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { Icon } from '../components/Icon';
 import { Menu } from '../components/Menu';
+import { SavingsFundedCell } from '../components/SavingsFundedCell';
 import { MovementGap, MovementLines } from '../components/MovementLines';
 import { GOOD, HUE, tone } from '../components/tone';
 import { deleteTransaction, deleteTransactions, transactionsCsv, updateTransaction, setTransactionFlag } from '../../application/actions';
@@ -375,19 +376,22 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
     setForm(f => ({ ...f, label: '', annotation: '', amount: '', accountId: '', payMode: 'virtuel', assignedAccountId: '', transferLineKey: '', date: '', source: '', categoryId: '' }));
   };
 
-  const flow: { label: string; value: number; hero?: boolean }[] = [
+  const flow: { label: string; value: number; hero?: boolean; detail?: 'savingsFunded' }[] = [
     { label: 'Épargne budgétisée', value: s.savings },
     { label: '+ Allocations des enveloppes', value: round2(s.grossSavings - s.savings) },
     { label: '− Dépenses des enveloppes', value: s.envelopeSpent },
     { label: '− Sorties des comptes d’épargne', value: s.savingsOut },
-    { label: '− Dépenses payées par l’épargne', value: s.fundedBySavings },
+    { label: '− Dépenses payées par l’épargne', value: s.fundedBySavings, detail: 'savingsFunded' },
     { label: 'Épargne réelle', value: s.realSavings, hero: true },
   ];
 
   return (
     <div className="dep-layout">
       <div className="panel-lg flow">
-        {flow.map((c, i) => (
+        {flow.map((c, i) => c.detail ? (
+          // The key holds the month: changing month rebuilds the cell, so its bubble closes.
+          <SavingsFundedCell key={`${c.label} ${month}`} label={c.label} value={c.value} month={month} />
+        ) : (
           <div key={c.label} className={`flow-cell${c.hero ? ' is-hero' : ''}${i === flow.length - 1 ? ' is-last' : ''}`}>
             <div className="flow-label">{c.label}</div>
             <div className="flow-value">{money(c.value)}</div>
