@@ -1,9 +1,11 @@
 import { EditableAmount } from '../components/Editable';
 import { Icon, type IconName } from '../components/Icon';
+import { YearExtrasSection } from '../components/YearExtrasSection';
 import { MUTED, tone, toneVars } from '../components/tone';
 import { AccountDot } from '../components/AccountPicker';
 import { closingView, type ClosingGroupId } from '../../domain/closing';
 import { money, monthKey, round2 } from '../../domain/format';
+import { yearExtrasView } from '../../domain/yearExtras';
 import { useStore } from '../state/store';
 
 const ADJ = 'oklch(0.45 0.1 70)';
@@ -30,6 +32,8 @@ export function ClosingScreen({ year }: { year: number }) {
 
   // Each amount is in one group only: a bank account by its kind, a savings line tied to an account by that account (spec 0010).
   const { groups: view, total, nAdj } = closingView(data, ledger, year);
+  // Additions outside the budget: shown apart, the figures above never include them (spec 0065, RG9).
+  const extras = yearExtrasView(data, year, total);
   const setOverride = (id: string, v: number, calc: number) =>
     update(d => {
       const c = (d.closes[year] ??= { closed: false, overrides: {} });
@@ -94,6 +98,8 @@ export function ClosingScreen({ year }: { year: number }) {
             </div>
           </div>
         ))}
+        {/* `key`: changing the year starts an empty entry form. */}
+        <YearExtrasSection key={year} year={year} view={extras} locked={close.closed} />
       </div>
 
       <div className="panel-lg close-side">
@@ -110,6 +116,24 @@ export function ClosingScreen({ year }: { year: number }) {
             </div>
           ))}
         </div>
+        {extras.visible && (
+          <div className="close-extras">
+            <div>
+              <span>Ajouts hors budget</span>
+              <b>{money(extras.total)}</b>
+            </div>
+            {extras.carried !== 0 && (
+              <div>
+                <span>Reporté</span>
+                <b>{money(extras.carried)}</b>
+              </div>
+            )}
+            <div className="is-total">
+              <span>Total avec les ajouts</span>
+              <b>{money(extras.grandTotal)}</b>
+            </div>
+          </div>
+        )}
         <div className="note-box">{nAdj ? `${nAdj} ${nAdj > 1 ? 'soldes ajustés' : 'solde ajusté'} par rapport au calcul` : 'Aucun ajustement'}</div>
         {close.closed && (
           <div className="ok-box">

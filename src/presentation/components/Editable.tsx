@@ -73,14 +73,17 @@ function Shell({ active, start, props, input }: { active: boolean; start: () => 
   );
 }
 
-/** A French amount edited in place: Entrée or leaving the field saves, Échap cancels. */
-export function EditableAmount(props: BaseProps & { value: number | null; onCommit: (v: number | null) => void; allowEmpty?: boolean }) {
+/**
+ * A French amount edited in place: Entrée or leaving the field saves, Échap cancels. `parse` reads the typed text (default `parseAmount`);
+ * when it gives null, nothing is saved and the old value stays.
+ */
+export function EditableAmount(props: BaseProps & { value: number | null; onCommit: (v: number | null) => void; allowEmpty?: boolean; parse?: (text: string) => number | null }) {
   const { active, inputProps, start } = useEditor(props.id, text => {
     if (!text.trim()) {
       if (props.allowEmpty) props.onCommit(null);
       return;
     }
-    const v = parseAmount(text);
+    const v = (props.parse ?? parseAmount)(text);
     if (v !== null) props.onCommit(v);
   });
   return <Shell active={active} start={start} props={props} input={<input {...inputProps} className={props.inputClassName} defaultValue={rawNumber(props.value)} inputMode="decimal" />} />;
