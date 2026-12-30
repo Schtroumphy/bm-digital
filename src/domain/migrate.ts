@@ -6,6 +6,7 @@ import { isoDate } from './checkoff';
 import { periodOf } from './periods';
 import { hasStaleActuals, manualActualCount, syncLineActuals } from './lineActuals';
 import type { AccountMovement, BudgetData, Goal, MonthKey, MovementTarget, TemplateLine, Transaction, Transfer } from './types';
+import { EMERGENCY_NAME } from './goals';
 
 /** Shapes of the data saved before bank accounts existed. */
 type LegacyTransaction = Omit<Transaction, 'accountId'> & { source?: 'vir' | 'esp' };
@@ -163,7 +164,7 @@ export function migrateGoals(d: BudgetData, today: MonthKey = currentMonthKey())
   const goals: Goal[] = [...(d.goals ?? [])];
   const add = (g: Omit<Goal, 'year' | 'position'>) => goals.push({ ...g, year, position: goals.length });
   if (st.emergencyTarget > 0) {
-    add({ id: MIGRATED_GOAL_IDS.emergency, kind: 'amount', name: 'Fonds de secours', target: st.emergencyTarget, accounts: [...st.emergencyAccounts], ...(st.emergencyDue ? { due: st.emergencyDue } : {}) });
+    add({ id: MIGRATED_GOAL_IDS.emergency, kind: 'amount', name: EMERGENCY_NAME, target: st.emergencyTarget, accounts: [...st.emergencyAccounts], ...(st.emergencyDue ? { due: st.emergencyDue } : {}) });
   }
   if (st.investTarget > 0) {
     const keys = st.investAccounts ?? accounts(d).filter(a => a.block === 'inv').map(a => a.key);
@@ -171,6 +172,18 @@ export function migrateGoals(d: BudgetData, today: MonthKey = currentMonthKey())
   }
   if (st.savingsRateTarget > 0) add({ id: MIGRATED_GOAL_IDS.savings, kind: 'rate', name: 'Taux d’épargne', target: st.savingsRateTarget });
   return { ...d, goals, settings: { ...st, goalsMigrated: true } };
+}
+
+/**
+ * Spec 0063, RG4: the « Fonds de secours » goal created by `migrateGoals` receives the mark once. Only a goal that was never marked (mark absent)
+ * gets it: a mark moved elsewhere leaves `false`, and a deleted goal is not there, so loading again brings nothing back.
+ * Pure: the data given is returned untouched when there is nothing to do.
+ */
+export function markEmergencyGoal(d: BudgetData): BudgetData {
+  const goal = d.goals?.find(g => g.id === MIGRATED_GOAL_IDS.emergency);
+  if (!goal || goal.kind !== 'amount' || goal.emergency !== undefined) return d;
+  if (d.goals!.some(g => g.year === goal.year && g.emergency === true)) return d;
+  return { ...d, goals: d.goals!.map(g => (g === goal ? { ...g, emergency: true } : g)) };
 }
 
 /**

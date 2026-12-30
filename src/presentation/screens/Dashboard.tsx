@@ -3,7 +3,7 @@ import { addEnvelopeEntry, addLineEntry } from '../../application/quickEntry';
 import { dashboardView, hasMovement, type DashboardView, type DonutId, type DashboardWealth, type DashboardWealthEvolution, type WealthAccountRow, type SavingsAccountRow } from '../../domain/dashboard';
 import { isoDate } from '../../domain/checkoff';
 import { MONTH_NAMES, money, monthLabel, parseMonth, percent } from '../../domain/format';
-import type { GoalView } from '../../domain/goals';
+import type { EmergencyState } from '../../domain/goals';
 import { isMonthLocked } from '../../domain/ledger';
 import type { MonthKey } from '../../domain/types';
 import { DetailsBubble } from '../components/DetailsBubble';
@@ -15,6 +15,8 @@ import type { OperationsFocus } from './Expenses';
 import { QuickEntryPopup } from '../components/QuickEntryPopup';
 import { BAD, GOOD, HUE, MUTED, tone, toneVars } from '../components/tone';
 import { newId, useStore } from '../state/store';
+import { emergencyDraft } from '../../application/goals';
+import { NewGoalDrawer } from '../components/NewGoalDrawer';
 
 /** Where a link of the dashboard leads: a screen, or the « Soldes épargnes » tab of Opérations (spec 0027, RG10, RG16). */
 export type DashboardTarget = 'budget' | 'env' | 'prevAnn' | 'goals' | 'releve';
@@ -356,7 +358,47 @@ function TodoCard({ v, onOpen }: { v: DashboardView; onOpen: (t: DashboardTarget
   );
 }
 
-function WealthCard({ w, emergency }: { w: DashboardWealth | null; emergency: GoalView | null }) {
+/** « Fonds de secours » of the year of the chosen month (spec 0063): same states as the card of the Budget. */
+function EmergencyInset({ state, onOpen }: { state: EmergencyState; onOpen: (t: DashboardTarget) => void }) {
+  const { data } = useStore();
+  const [creating, setCreating] = useState(false);
+  const view = state.kind === 'goal' ? state.view : null;
+  return (
+    <div className="dash-emergency">
+      <div className="wealth-row">
+        <span>{view ? view.name : `Fonds de secours ${state.year}`}</span>
+        <b>{view ? (view.defined ? percent(view.pct) : 'À définir') : '—'}</b>
+      </div>
+      {view?.defined && (
+        <>
+          <div className="progress is-obj" style={{ background: 'oklch(0.97 0.02 190)' }}>
+            <div style={{ width: `${view.pct}%`, background: 'oklch(0.72 0.12 190)' }} />
+          </div>
+          <div className="dash-caption">
+            {money(view.current)} sur {money(view.target)} · il reste {money(view.left)}
+          </div>
+        </>
+      )}
+      {view && !view.defined && (
+        <button type="button" className="btn-quiet is-discreet emergency-action" onClick={() => onOpen('goals')}>
+          Choisir les comptes
+        </button>
+      )}
+      {state.kind === 'missing' && (
+        <>
+          <div className="dash-caption">Aucun objectif</div>
+          <button type="button" className="btn-quiet is-discreet emergency-action" onClick={() => setCreating(true)}>
+            <Icon name="plus" size={12} />
+            Créer l’objectif
+          </button>
+        </>
+      )}
+      {creating && state.kind === 'missing' && <NewGoalDrawer year={state.year} emergencyDraft={emergencyDraft(data, state.year)} onClose={() => setCreating(false)} />}
+    </div>
+  );
+}
+
+function WealthCard({ w, emergency, onOpen }: { w: DashboardWealth | null; emergency: EmergencyState; onOpen: (t: DashboardTarget) => void }) {
   return (
     <div className="panel dash-card">
       <div className="dash-card-head">
@@ -383,24 +425,7 @@ function WealthCard({ w, emergency }: { w: DashboardWealth | null; emergency: Go
           <span>Investissements</span>
           <b>{w ? money(w.invest) : DASH}</b>
         </div>
-        {emergency && (
-          <div className="dash-emergency">
-            <div className="wealth-row">
-              <span>Fond de secours</span>
-              <b>{emergency.defined ? percent(emergency.pct) : 'À définir'}</b>
-            </div>
-            {emergency.defined && (
-              <>
-                <div className="progress is-obj" style={{ background: 'oklch(0.97 0.02 190)' }}>
-                  <div style={{ width: `${emergency.pct}%`, background: 'oklch(0.72 0.12 190)' }} />
-                </div>
-                <div className="dash-caption">
-                  {money(emergency.current)} sur {money(emergency.target)} · il reste {money(emergency.left)}
-                </div>
-              </>
-            )}
-          </div>
-        )}
+        <EmergencyInset state={emergency} onOpen={onOpen} />
       </div>
     </div>
   );
@@ -490,7 +515,7 @@ function SavingsCard({ v, onOpenOperations }: { v: DashboardView; onOpenOperatio
   );
 }
 
-/** « Objectifs annuels » (spec 0032, RG16): the first 3 goals of the current year, same calculation as the Objectifs screen. */
+/** « Objectifs annuels » (spec 0032, RG16): the first 3 goals of the year of the chosen month (spec 0063, RG7), same calculation as the Objectifs screen. */
 function GoalsCard({ v, onOpen }: { v: DashboardView; onOpen: (t: DashboardTarget) => void }) {
   const { data } = useStore();
   return (
@@ -564,7 +589,7 @@ export function DashboardScreen({ month, onOpen, onOpenOperations }: { month: Mo
         </div>
         <div className="dash-right">
           <TodoCard v={v} onOpen={onOpen} />
-          <WealthCard w={v.wealth} emergency={v.emergency} />
+          <WealthCard w={v.wealth} emergency={v.emergency} onOpen={onOpen} />
           <SavingsCard v={v} onOpenOperations={onOpenOperations} />
         </div>
       </div>

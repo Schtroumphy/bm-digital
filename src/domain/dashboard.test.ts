@@ -38,7 +38,7 @@ function started(): BudgetData {
   }
   d.statements[M] = { lt: 5000 };
   d.goals = [
-    { id: 'g-secours', year: 2027, kind: 'amount', name: 'Fonds de secours', target: 10000, accounts: ['lt'], position: 0 },
+    { id: 'g-secours', year: 2027, kind: 'amount', name: 'Fonds de secours', target: 10000, accounts: ['lt'], emergency: true, position: 0 },
     { id: 'g-invest', year: 2027, kind: 'amount', name: 'Investir 21K', target: 21000, accounts: ['etf'], position: 1 },
     { id: 'g-taux', year: 2027, kind: 'rate', name: 'Taux d’épargne', target: 20, position: 2 },
     { id: 'g-resto', year: 2027, kind: 'cap', name: 'Loisirs', target: 600, scope: { kind: 'line', key: 'loi' }, position: 3 },
@@ -46,6 +46,10 @@ function started(): BudgetData {
   return d;
 }
 const view = (d: BudgetData) => dashboardView(d, new Ledger(d, '2027-03'), M, TODAY);
+const emergencyOf = (v: ReturnType<typeof view>) => {
+  if (v.emergency.kind !== 'goal') throw new Error('fonds de secours attendu');
+  return v.emergency.view;
+};
 
 
 const todo = (d: BudgetData) => view(d).todo!;
@@ -305,10 +309,10 @@ describe('Patrimoine et fonds de secours (CA11, CA12)', () => {
     expect(w.savingsShare).toBeCloseTo(w.savings / w.total, 10);
   });
 
-  it('le fonds de secours est le premier objectif de type A et reprend goalView (valeur, cible, reste)', () => {
+  it('le fonds de secours est l’objectif marqué et reprend goalView (valeur, cible, reste)', () => {
     const d = started();
     const g = goalView(d, new Ledger(d, '2027-03'), d.goals![0], '2027-03');
-    const v = view(d).emergency!;
+    const v = emergencyOf(view(d));
     expect([v.current, v.target, v.left, v.pct, v.status]).toEqual([g.current, g.target, g.left, g.pct, g.status]);
   });
 
@@ -322,15 +326,15 @@ describe('Patrimoine et fonds de secours (CA11, CA12)', () => {
     const d = started();
     d.goals![0].accounts = [];
     const v = view(d);
-    expect(v.emergency!.status).toBe('À définir');
-    expect(v.emergency!.defined).toBe(false);
+    expect(emergencyOf(v).status).toBe('À définir');
+    expect(emergencyOf(v).defined).toBe(false);
   });
 
   it('sans objectif : pas de fonds de secours, pas de cible d’épargne, liste vide', () => {
     const d = started();
     d.goals = [];
     const v = view(d);
-    expect([v.emergency, v.goals, v.kpis!.savingsRateTarget]).toEqual([null, [], null]);
+    expect([v.emergency.kind, v.goals, v.kpis!.savingsRateTarget]).toEqual(['missing', [], null]);
   });
 
   it('la cible d’épargne du bandeau est celle du premier objectif de type B', () => {
@@ -354,14 +358,14 @@ describe('mois non initialisé (RG2)', () => {
     expect(v.initialized).toBe(false);
     expect([v.kpis, v.donut, v.variables, v.envelopes, v.yearly, v.todo]).toEqual([null, null, null, null, null, null]);
     expect(v.wealth).not.toBeNull();
-    expect(v.emergency).not.toBeNull();
+    expect(v.emergency.kind).toBe('goal');
     expect(v.notes).toEqual({ items: [{ id: 'n', text: 'Note', done: true }], done: 1 });
   });
 
   it('avant le premier mois : ni patrimoine ni objectifs', () => {
     const d = emptyData();
     const v = dashboardView(d, new Ledger(d, '2027-03'), M, TODAY);
-    expect([v.wealth, v.emergency]).toEqual([null, null]);
+    expect([v.wealth, v.emergency.kind]).toEqual([null, 'missing']);
   });
 });
 

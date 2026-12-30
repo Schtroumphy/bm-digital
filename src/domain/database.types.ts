@@ -486,6 +486,7 @@ export type Database = {
       goals: {
         Row: {
           due: string | null
+          emergency: boolean | null
           id: string
           kind: string
           name: string
@@ -497,6 +498,7 @@ export type Database = {
         }
         Insert: {
           due?: string | null
+          emergency?: boolean | null
           id: string
           kind: string
           name: string
@@ -508,6 +510,7 @@ export type Database = {
         }
         Update: {
           due?: string | null
+          emergency?: boolean | null
           id?: string
           kind?: string
           name?: string

@@ -7,7 +7,7 @@ import { creditDateOf, debitDateOf } from './internalTransfers';
 import { envelopeAccountTotal, envelopeConsumption } from './envelopeCash';
 import { effectiveDueDay } from './checkoff';
 import { isLate, leftOfAllocation, leftOfLine } from './comingUp';
-import { currentYear, firstGoalOfKind, goalView, referenceMonth, summaryGoals, type GoalView } from './goals';
+import { emergencyState, firstGoalOfKind, referenceMonth, summaryGoals, type EmergencyState, type GoalView } from './goals';
 import { addMonths, compareMonths, parseMonth, round2 } from './format';
 import { accounts, isMonthLocked, monthAlloc, monthLines, type Ledger } from './ledger';
 import { releveFailures } from './releve';
@@ -211,13 +211,13 @@ export interface DashboardView {
   todo: DashboardTodo | null;
   /** Notes are always available, whatever the month. */
   notes: DashboardNotes;
-  /** Wealth, emergency fund and goals are those of the reference month of the Objectifs screen, whatever the chosen month (RG13 to RG15). Null before the first month exists. */
+  /** Wealth of the reference month of the Objectifs screen, whatever the chosen month (RG13). Null before the first month exists. */
   wealth: DashboardWealth | null;
   /** Same reference month as `wealth`. */
   wealthEvolution: DashboardWealthEvolution | null;
-  /** First `amount` goal of the current year (the emergency fund once migrated), spec 0032, Q2. Null when there is none. */
-  emergency: GoalView | null;
-  /** The first 3 goals of the current year, by creation order, and that year (spec 0032, RG16). */
+  /** « Fonds de secours » of the year of the chosen month (spec 0063, RG5, RG7). */
+  emergency: EmergencyState;
+  /** The first 3 goals of the year of the chosen month, by creation order, and that year (spec 0032, RG16; spec 0063, RG7). */
   goals: GoalView[];
   goalsYear: number;
   /** « Épargne » card (spec 0029): month movements of the savings and investment accounts, outside the figures above; null when the month is not initialized or there is no account to show. */
@@ -298,17 +298,15 @@ export function dashboardView(d: BudgetData, ledger: Ledger, month: MonthKey, to
   const notes = d.months[month]?.notes ?? [];
   const notesView: DashboardNotes = { items: notes, done: notes.filter(n => n.done).length };
 
-  // Goals and wealth: reference month of the Objectifs screen (spec 0025), not the chosen month.
+  // Wealth: reference month of the Objectifs screen (spec 0025), not the chosen month. Goals: the year of the chosen month (spec 0063).
   const ref = referenceMonth(d, todayMonth);
   const wealth = ref === null ? null : wealthAt(d, ledger, ref);
   // The evolution card follows the chosen month (the other wealth blocks keep the reference month).
   const wealthEvolution = d.firstMonth === null || compareMonths(month, d.firstMonth) < 0 ? null : wealthEvolutionAt(d, ledger, month);
-  const year0 = currentYear(todayMonth);
-  const firstAmount = firstGoalOfKind(d, 'amount', todayMonth);
   const goals = {
-    emergency: firstAmount ? goalView(d, ledger, firstAmount, todayMonth) : null,
-    goals: summaryGoals(d, ledger, todayMonth),
-    goalsYear: year0,
+    emergency: emergencyState(d, ledger, year, todayMonth),
+    goals: summaryGoals(d, ledger, year, todayMonth),
+    goalsYear: year,
   };
   if (!initialized) return { month, initialized, kpis: null, donut: null, variables: null, envelopes: null, yearly: null, todo: null, notes: notesView, wealth, wealthEvolution, ...goals, savingsAccounts: null, assigned: null };
 
@@ -323,7 +321,7 @@ export function dashboardView(d: BudgetData, ledger: Ledger, month: MonthKey, to
     expensesReal: s.expensesReal,
     variableRemaining: variableRemaining(d, month),
     savingsRate: s.savingsRate,
-    savingsRateTarget: firstGoalOfKind(d, 'rate', todayMonth)?.target ?? null,
+    savingsRateTarget: firstGoalOfKind(d, 'rate', year)?.target ?? null,
     grossSavings: s.grossSavings,
     realSavings: s.realSavings,
     savingsVsGross: round2(s.realSavings - s.grossSavings),

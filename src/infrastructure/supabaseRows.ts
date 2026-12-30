@@ -62,6 +62,8 @@ export function toRows(d: BudgetData): TableRows {
       name: g.name,
       target: g.target,
       due: orNull(g.due),
+      // Spec 0063: null = never marked, false = mark moved to another goal.
+      emergency: g.emergency ?? null,
       // Parameters of the kind: the ticked lines (`amount`, `saved`) or the scope of a ceiling (`cap`).
       params: compact({ accounts: g.accounts, scope: g.scope }),
       position: g.position,
@@ -485,6 +487,7 @@ export function fromRows(rows: ReadRows): BudgetData | null {
       due: orUndefined(r.due),
       accounts: Array.isArray(params.accounts) ? params.accounts.filter((k): k is string => typeof k === 'string') : undefined,
       scope: params.scope && typeof params.scope === 'object' ? (params.scope as GoalScope) : undefined,
+      emergency: orUndefined(r.emergency),
       position: r.position,
     });
   });

@@ -29,11 +29,13 @@ export function completeData(): BudgetData {
   d.settings.startDate = '2026-09-29';
   d.months['2026-11'].endDate = '2026-11-28';
   d.goals = [
-    { id: 'g1', year: 2026, kind: 'amount', name: 'Fonds de secours', target: 22950.5, accounts: ['e-la', 'e-ld'], due: '2027-12-31', position: 0 },
+    { id: 'g1', year: 2026, kind: 'amount', name: 'Fonds de secours', target: 22950.5, accounts: ['e-la', 'e-ld'], due: '2027-12-31', emergency: true, position: 0 },
     { id: 'g2', year: 2026, kind: 'rate', name: 'Taux d’épargne', target: 60, position: 1 },
     { id: 'g3', year: 2027, kind: 'cap', name: 'Restaurants', target: 1200, scope: { kind: 'line', key: 'resto' }, position: 2 },
     { id: 'g4', year: 2027, kind: 'cap', name: 'Sorties', target: 900, scope: { kind: 'section', block: 'var', section: 'Sorties' }, position: 3 },
     { id: 'g5', year: 2027, kind: 'saved', name: 'Épargné 2027', target: 8000, accounts: ['l-ep'], position: 4 },
+    // Spec 0063 : marque passée à un autre objectif (false), à distinguer de « jamais marqué » (absent).
+    { id: 'g6', year: 2027, kind: 'amount', name: 'Ancien matelas', target: 5000, accounts: ['l-ep'], emergency: false, position: 5 },
   ];
   const dec = d.months['2026-12'];
   dec.lines[0] = { ...dec.lines[0], accountId: 'acc-sav', payMode: 'especes', linkedAccountId: 'acc-inv', dueDay: 5, execMode: 'prelevement' };
@@ -382,7 +384,7 @@ export function describeBudgetRepositoryContract(name: string, makeStorage: () =
       await repo.save(data);
       data.goals = data.goals!.filter(g => g.id !== 'g3');
       await repo.save(data);
-      expect((await repo.load())!.goals!.map(g => g.id)).toEqual(['g1', 'g2', 'g4', 'g5']);
+      expect((await repo.load())!.goals!.map(g => g.id)).toEqual(['g1', 'g2', 'g4', 'g5', 'g6']);
     });
 
     it('spec 0034 : les simulations sont restituées (noms, notes, lignes dans l’ordre) ; supprimer une simulation supprime ses lignes', async () => {
