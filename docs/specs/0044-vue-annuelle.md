@@ -1,6 +1,7 @@
 # 0044 — Vue annuelle
 
 - Statut : validée
+- **Partiellement remplacée par la [spec 0060](0060-vue-annuelle-tableau.md)** (tableau et indicateurs). Restent valables ici : le menu, le sélecteur d'année et la lecture seule.
 - Date : 2026-11-04
 - Branche prévue : feat/vue_annuelle
 
