@@ -1,5 +1,7 @@
 # 0013 — Import des dépenses par fichier CSV
 
+> La lecture directe des relevés Crédit Agricole et BoursoBank, à plusieurs fichiers, est décrite dans la [spec 0059](0059-import-releves-credit-agricole-boursobank.md).
+
 - Statut : implémentée
 - Date : 2026-10-23
 - Branche prévue : feat/csv_expense_import

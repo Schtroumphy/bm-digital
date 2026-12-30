@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LINXO_SAMPLE } from './linxoStatement.fixture';
-import { createLinxoStatementSource, decodeStatement, parseLinxoStatement } from './linxoStatement';
+import { decodeStatement, parseLinxoStatement } from './linxoStatement';
+import { createStatementSource } from './statementSource';
 
 const HEAD = 'Date\tLibellé\tCatégorie\tMontant\tNotes\tN° de chèque\tLabels\tNom du compte\tNom de la connexion\n';
 const rec = (date: string, label: string, amount: string, account = 'Compte (x1)', connection = 'Banque') => `${date}\t${label}\tCat\t${amount}\tnotes ${label}\t\t\t${account}\t${connection}`;
@@ -83,7 +84,7 @@ describe('lecteur Linxo', () => {
   it('la source lit des octets Windows-1252 de bout en bout', () => {
     const text = HEAD + rec('01/10/2026', 'Virement émis', '-5,00');
     const bytes = Uint8Array.from([...text].map(c => (c === 'é' ? 0xe9 : c === '°' ? 0xb0 : c.charCodeAt(0))));
-    const r = createLinxoStatementSource().read(bytes);
+    const r = createStatementSource().read(bytes);
     expect(r.fileError).toBeUndefined();
     expect(r.rows[0].label).toBe('Virement émis');
   });
@@ -113,7 +114,7 @@ describe('lecteur Linxo', () => {
 
     it('lit un fichier UTF-16 (Texte Unicode d’Excel), avec ou sans BOM', () => {
       for (const bom of [true, false]) {
-        const r = createLinxoStatementSource().read(utf16le(REAL_HEADER + body, bom));
+        const r = createStatementSource().read(utf16le(REAL_HEADER + body, bom));
         expect(r.fileError).toBeUndefined();
         expect(r.rows[0]).toMatchObject({ label: 'LA BOULE', accountName: 'Compte Courant (x1111)' });
       }
