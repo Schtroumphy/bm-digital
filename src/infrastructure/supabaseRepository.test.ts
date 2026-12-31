@@ -245,7 +245,7 @@ describe('catégories de dépenses (spec 0046)', () => {
   it('la liste, la catégorie d’une dépense et celle d’une règle se convertissent dans les deux sens', () => {
     const data = completeData();
     const rows = toRows(data);
-    expect(rows.categories).toEqual([{ id: 'cat-ali', name: 'Alimentation', hue: 28, emoji: null, position: 0 }, { id: 'cat-log', name: 'Logement', hue: 165, emoji: null, position: 1 }]);
+    expect(rows.categories).toEqual([{ id: 'cat-ali', name: 'Alimentation', hue: 28, emoji: null, parent_id: null, position: 0 }, { id: 'cat-log', name: 'Logement', hue: 165, emoji: null, parent_id: null, position: 1 }]);
     expect(rows.settings[0].categories_initialized).toBe(true);
     expect(rows.transactions.find(t => t.id === 't-cat')!.category_id).toBe('cat-ali');
     expect(rows.transactions[0].category_id).toBeNull();
@@ -255,6 +255,19 @@ describe('catégories de dépenses (spec 0046)', () => {
     expect(back.transactions.find(t => t.id === 't-cat')!.categoryId).toBe('cat-ali');
     expect(back.transactions[0]).not.toHaveProperty('categoryId');
     expect(back.importRules![1]).not.toHaveProperty('categoryId');
+  });
+
+  it('spec 0068, CA8 : le rattachement est enregistré et rechargé, puis retiré', async () => {
+    const remote = createMemoryRemote();
+    const repo = createSupabaseRepository(remote);
+    const data = completeData();
+    data.categories![1] = { ...data.categories![1], parentId: 'cat-ali' };
+    await repo.save(data);
+    expect((await createSupabaseRepository(remote).load())?.categories).toEqual(data.categories);
+    const detached = structuredClone(data);
+    delete detached.categories![1].parentId;
+    await repo.save(detached);
+    expect((await createSupabaseRepository(remote).load())?.categories![1]).not.toHaveProperty('parentId');
   });
 
   it('CA1 : une liste vidée (initialisée, sans ligne) revient vide ; une liste jamais créée reste absente', () => {
