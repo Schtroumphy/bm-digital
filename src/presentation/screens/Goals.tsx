@@ -12,8 +12,8 @@ import { useStore } from '../state/store';
 const signed = (n: number) => (n >= 0 ? '+' : '−') + Math.abs(n).toFixed(1).replace('.', ',');
 const dueLabel = (iso: string) => `${+iso.slice(8, 10)} ${MONTH_SHORT[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 
-/** `initialYear` opens the screen on another year; `note` is a dismissible text from the Bilan (spec 0058, RG16): shown, never stored. */
-export function GoalsScreen({ initialYear, note, onDismissNote }: { initialYear?: number; note?: string | null; onDismissNote?: () => void }) {
+/** `initialYear` opens the screen on another year (spec 0063, RG11). */
+export function GoalsScreen({ initialYear }: { initialYear?: number }) {
   const { data, ledger } = useStore();
   const today = currentMonthKey();
   const years = goalYears(data, today);
@@ -24,17 +24,6 @@ export function GoalsScreen({ initialYear, note, onDismissNote }: { initialYear?
   const hasPrevious = goalsOfYear(data, year - 1).length > 0;
   return (
     <>
-      {note && (
-        <div className="banner" role="note">
-          <div style={{ flex: 1 }}>
-            <div className="banner-title">Note du bilan</div>
-            <div className="banner-text">{note}</div>
-          </div>
-          <button type="button" className="btn-quiet" onClick={onDismissNote}>
-            Fermer
-          </button>
-        </div>
-      )}
       <div className="goals-bar">
         <div className="picker">
           <button className="picker-arrow" disabled={year <= years[0]} onClick={() => setYear(y => y - 1)} aria-label="Année précédente">

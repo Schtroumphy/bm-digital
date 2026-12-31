@@ -1,6 +1,6 @@
 # 0046 — IA en local via Ollama, appelé depuis le navigateur
 
-- Statut : acceptée
+- Statut : obsolète (le bilan annuel a été retiré le 2026-12-30)
 - Date : 2026-12-09
 - Spec liée : [0058-bilan-annuel](../specs/0058-bilan-annuel.md)
 - Remplace : [0045](0045-edge-functions-supabase-pour-les-api-tierces.md)

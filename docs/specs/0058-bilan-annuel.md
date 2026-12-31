@@ -1,6 +1,6 @@
 # 0058 — Bilan annuel
 
-- Statut : validée (phase 2, version Ollama avec correctifs et graphiques ; phase 1 implémentée, inchangée)
+- Statut : retirée le 2026-12-30 (onglet et code supprimés, remplacés par la refonte de l'onglet annuel ; table `yearly_analyses` conservée)
 - Date : 2026-12-08 (phase 2 révisée le 2026-12-09 : Ollama local à la place de Claude et de l'Edge Function)
 - Branche prévue : feat/bilan_annuel
 

@@ -34,17 +34,6 @@ Clean architecture, dependencies point inward (details in `docs/architecture.md`
 
 `supabase/migrations/` holds the schema mirroring `src/domain/types.ts`, with row-level security per user. To connect it, implement `BudgetRepository` in `src/infrastructure/` with `@supabase/supabase-js` and pass it to `<StoreProvider repository={…}>` in `src/main.tsx`.
 
-## Analyse du bilan par un modèle local (Ollama)
-
-L'onglet Bilan peut rédiger une analyse de l'année avec un modèle qui tourne sur votre machine ; les chiffres ne la quittent pas. Prérequis :
-
-1. Installer et lancer [Ollama](https://ollama.com).
-2. Télécharger un modèle qui écrit correctement en français et sait répondre en JSON : `ollama pull <modèle>`.
-3. Autoriser l'origine de l'application dans Ollama (sans cela le navigateur bloque l'appel) : `OLLAMA_ORIGINS=http://localhost:5180 ollama serve` (ou la même variable d'environnement de l'application Ollama, puis la relancer).
-4. Dans `.env.local`, définir `VITE_OLLAMA_MODEL=<modèle>` (et `VITE_OLLAMA_URL` si Ollama n'est pas sur `http://localhost:11434`), puis relancer `npm run dev`.
-
-Le modèle doit accepter les sorties structurées d'Ollama (paramètre `format` en JSON Schema, Ollama récent). Sans `VITE_OLLAMA_MODEL`, l'analyse n'est pas proposée. L'analyse générée est enregistrée dans la table `yearly_analyses` (migrations `20261209120000_yearly_analyses.sql` puis `20261209130000_yearly_analyses_sections.sql`).
-
 ## Sample data
 
 On first launch the app loads the design's sample figures (December 2026: reste à placer 2 950 €, taux d'épargne 51,8 %). Replace them with real figures. To start over, clear the site's storage.
