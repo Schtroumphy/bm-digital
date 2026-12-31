@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addTransaction, updateTransaction } from './actions';
+import { addTransaction, deleteTransaction, updateTransaction } from './actions';
 import { addBankAccount } from './bankAccounts';
 import { addCategory, deleteCategory, groupedMessage, renameCategory, setCategoryOnSelection, setTransactionCategory, usedMessage } from './categories';
 import { addEnvelope } from './envelopes';
@@ -8,6 +8,7 @@ import { prepareImport, rememberRule, validateImport, type PreviewLine } from '.
 import { CATEGORY_NAME_MAX, categoryBreakdown, categoryEntries, isUncategorized, pieSlices, defaultCategories, withDefaultCategories } from '../domain/categories';
 import { MAIN_ACCOUNT_ID } from '../domain/bank';
 import { emptyData } from '../domain/empty';
+import { Ledger } from '../domain/ledger';
 import type { StatementRow } from '../domain/statement';
 import type { BudgetData, Line, Transaction } from '../domain/types';
 
@@ -142,19 +143,6 @@ describe('catégoriser une dépense (RG6, RG7, RG10, RG11)', () => {
     expect(d.transactions[0]).not.toHaveProperty('categoryId');
   });
 
-  it('CA6 : refusé sur un mois clôturé, accepté après réouverture', () => {
-    const d = budget();
-    addTransaction(d, tx('a', 10));
-    d.months[M].closed = true;
-    expect(setTransactionCategory(d, 'a', ALI)).toBe('locked');
-    expect(d.transactions[0]).not.toHaveProperty('categoryId');
-    delete d.months[M].closed;
-    expect(setTransactionCategory(d, 'a', ALI)).toBeNull();
-    expect(d.transactions[0].categoryId).toBe(ALI);
-    expect(setTransactionCategory(d, 'a', undefined)).toBeNull();
-    expect(d.transactions[0]).not.toHaveProperty('categoryId');
-  });
-
   it('CA16 : changer la catégorie depuis le tableau ne modifie que la catégorie', () => {
     const d = budget();
     addTransaction(d, tx('a', 12.5, { annotation: 'note' }));
@@ -163,14 +151,14 @@ describe('catégoriser une dépense (RG6, RG7, RG10, RG11)', () => {
     expect(d.transactions[0]).toEqual({ ...before, categoryId: TRA });
   });
 
-  it('CA7 : 5 écritures dont 1 d’un mois clôturé et 1 non catégorisable : 3 modifiées, 2 ignorées', () => {
+  it('CA7 : 5 écritures dont 1 non catégorisable : 4 modifiées, 1 ignorée, mois clôturé compris (amendé par la spec 0066)', () => {
     const d = budget();
     d.months['2026-09'] = { initialized: true, lines: [ln('courses', 'var', 100)], alloc: {}, transfersDone: {}, closed: true };
     d.transactions.push(tx('a', 10), tx('b', 10), tx('c', 10), tx('old', 10, { month: '2026-09' }), tx('rev', 10, { type: 'rev', target: 'sal' }));
     const r = setCategoryOnSelection(d, ['a', 'b', 'c', 'old', 'rev'], TRA);
-    expect(r).toEqual({ changed: 3, ignored: 2 });
-    expect(groupedMessage(r)).toContain('2 ignorées');
-    expect(d.transactions.filter(t => t.categoryId === TRA).map(t => t.id)).toEqual(['a', 'b', 'c']);
+    expect(r).toEqual({ changed: 4, ignored: 1 });
+    expect(groupedMessage(r)).toBe('4 écritures classées, 1 ignorée (type non catégorisable)');
+    expect(d.transactions.filter(t => t.categoryId === TRA).map(t => t.id)).toEqual(['a', 'b', 'c', 'old']);
   });
 });
 
@@ -354,5 +342,107 @@ describe('import CSV (RG13, RG14, CA12, CA13)', () => {
     rememberRule(d, 'carrefour', 'depense', undefined, newId, ALI);
     rememberRule(d, 'carrefour', 'depense', undefined, newId, undefined);
     expect(d.importRules![0]).not.toHaveProperty('categoryId');
+  });
+});
+
+/* Spec 0066 : catégorie modifiable sur un mois clôturé d'une année encore ouverte. */
+describe('mois clôturé (spec 0066)', () => {
+  /** A closed month with one expense of each categorisable type, plus the four types that carry no category. */
+  function closedMonth(): BudgetData {
+    const d = budget();
+    d.months[M].lines.push(ln('liv', 'epa', 100));
+    d.transactions.push(
+      tx('v', 10),
+      tx('e', 20, { type: 'env', target: 'sante' }),
+      tx('f', 80, { type: 'fix', target: 'edf' }),
+      tx('p', 15, { type: 'epd', target: 'liv' }),
+      tx('rev', 100, { type: 'rev', target: 'sal' }),
+      tx('envin', 5, { type: 'envin', target: 'sante' }),
+      tx('accin', 5, { type: 'accin', target: 'swile' }),
+      tx('epa', 5, { type: 'epa', target: 'liv' }),
+    );
+    d.months[M].closed = true;
+    return d;
+  }
+  const closeYear = (d: BudgetData) => void (d.closes[2026] = { closed: true, overrides: {} });
+  const found = (d: BudgetData, id: string) => d.transactions.find(t => t.id === id)!;
+
+  it.each(['v', 'e', 'f', 'p'])('CA1 : choisir, changer puis retirer la catégorie de « %s » ; le mois reste clôturé', id => {
+    const d = closedMonth();
+    expect(setTransactionCategory(d, id, ALI)).toBeNull();
+    expect(found(d, id).categoryId).toBe(ALI);
+    expect(setTransactionCategory(d, id, TRA)).toBeNull();
+    expect(found(d, id).categoryId).toBe(TRA);
+    expect(setTransactionCategory(d, id, undefined)).toBeNull();
+    expect(found(d, id)).not.toHaveProperty('categoryId');
+    expect(d.months[M].closed).toBe(true);
+  });
+
+  it.each([true, false])('CA2 : année clôturée (mois marqué clôturé : %s), tout changement est refusé', monthClosed => {
+    const d = closedMonth();
+    found(d, 'v').categoryId = ALI;
+    if (!monthClosed) delete d.months[M].closed;
+    closeYear(d);
+    const before = structuredClone(d.transactions);
+    expect(setTransactionCategory(d, 'f', ALI)).toBe('locked');
+    expect(setTransactionCategory(d, 'v', TRA)).toBe('locked');
+    expect(setTransactionCategory(d, 'v', undefined)).toBe('locked');
+    expect(d.transactions).toEqual(before);
+  });
+
+  it('CA3 : 5 écritures d’un mois clôturé dont 1 non catégorisable : 4 modifiées, 1 ignorée', () => {
+    const d = closedMonth();
+    const r = setCategoryOnSelection(d, ['v', 'e', 'f', 'p', 'rev'], TRA);
+    expect(r).toEqual({ changed: 4, ignored: 1 });
+    expect(groupedMessage(r)).toBe('4 écritures classées, 1 ignorée (type non catégorisable)');
+    expect(found(d, 'rev')).not.toHaveProperty('categoryId');
+  });
+
+  it('CA4 : année clôturée, le classement groupé ne modifie rien', () => {
+    const d = closedMonth();
+    closeYear(d);
+    const before = structuredClone(d);
+    expect(setCategoryOnSelection(d, ['v', 'e', 'f', 'p'], TRA)).toEqual({ changed: 0, ignored: 4 });
+    expect(d).toEqual(before);
+  });
+
+  it('CA5 : seule la catégorie change ; soldes et reports identiques', () => {
+    const d = closedMonth();
+    const balances = (x: BudgetData) => {
+      const ledger = new Ledger(x, '2026-12');
+      return ledger.months.map(m => [ledger.bankMonth(MAIN_ACCOUNT_ID, m), ledger.envMonth('sante', m), ledger.accMonth('liv', m)]);
+    };
+    const before = structuredClone(d);
+    const beforeBalances = balances(d);
+    expect(setTransactionCategory(d, 'e', ALI)).toBeNull();
+    expect(found(d, 'e')).toEqual({ ...before.transactions.find(t => t.id === 'e')!, categoryId: ALI });
+    expect({ ...d, transactions: [] }).toEqual({ ...before, transactions: [] });
+    expect(d.transactions.filter(t => t.id !== 'e')).toEqual(before.transactions.filter(t => t.id !== 'e'));
+    expect(balances(d)).toEqual(beforeBalances);
+  });
+
+  it('CA6 : modifier ou supprimer la dépense reste refusé', () => {
+    const d = closedMonth();
+    const before = structuredClone(d);
+    const patch = { label: 'v', amount: 10, date: '2026-10-05', type: 'var' as const, target: 'courses' };
+    for (const change of [{ label: 'autre' }, { amount: 11 }, { date: '2026-10-06' }, { type: 'fix' as const, target: 'edf' }, { categoryId: ALI }]) {
+      expect(updateTransaction(d, 'v', { ...patch, ...change })).toBe(false);
+    }
+    expect(deleteTransaction(d, 'v')).toBe(false);
+    expect(d).toEqual(before);
+  });
+
+  it.each(['rev', 'envin', 'accin', 'epa'])('CA7 : « %s » ne prend pas de catégorie', id => {
+    const d = closedMonth();
+    expect(setTransactionCategory(d, id, ALI)).toBe('type');
+    expect(found(d, id)).not.toHaveProperty('categoryId');
+  });
+
+  it('CA10 : la dépense classée apparaît dans la répartition du mois', () => {
+    const d = closedMonth();
+    expect(categoryBreakdown(d, M).rows).toEqual([]);
+    setTransactionCategory(d, 'v', ALI);
+    expect(categoryBreakdown(d, M).rows.map(r => [r.category!.id, r.amount, r.count])).toEqual([[ALI, 10, 1]]);
+    expect(categoryEntries(d, M, ALI).map(e => e.id)).toEqual(['v']);
   });
 });
