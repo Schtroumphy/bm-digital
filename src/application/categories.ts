@@ -1,7 +1,7 @@
 import { categoryUsage, isCategorizableType, nextCategoryHue, parseCategoryName } from '../domain/categories';
-import { isMonthLocked } from '../domain/ledger';
-import { monthInSentence, ofMonthName, parseBudgetInput, planBudgetCopy, planBudgetSpread, type BudgetSpreadPlan } from '../domain/categoryBudgets';
 import { money, MONTH_NAMES, parseMonth } from '../domain/format';
+import { isYearClosed } from '../domain/ledger';
+import { monthInSentence, ofMonthName, parseBudgetInput, planBudgetCopy, planBudgetSpread, type BudgetSpreadPlan } from '../domain/categoryBudgets';
 import type { BudgetData, MonthKey } from '../domain/types';
 
 /*
@@ -66,19 +66,20 @@ export function deleteCategory(d: BudgetData, id: string): string | null {
   return null;
 }
 
-/** Why a category change was refused: unknown entry or category, type that cannot carry one (RG7), locked month (RG10). */
+/** Why a category change was refused: unknown entry or category, type that cannot carry one (RG7), closed year (spec 0066, RG2). */
 export type CategoryRefusal = 'unknown' | 'type' | 'locked';
 
 /**
  * Gives an entry a category, or removes it (`categoryId` undefined = « Sans catégorie »). Only `var`, `env`, `fix` and `epd` entries can carry
- * one (RG7), and not those of a closed month (RG10). Returns null when applied, the reason otherwise.
+ * one (RG7). A closed month accepts it (spec 0066, RG1): a category changes no figure. A closed year refuses it (RG2). Returns null when
+ * applied, the reason otherwise.
  */
 export function setTransactionCategory(d: BudgetData, transactionId: string, categoryId: string | undefined): CategoryRefusal | null {
   const t = d.transactions.find(x => x.id === transactionId);
   if (!t) return 'unknown';
   if (categoryId !== undefined && !(d.categories ?? []).some(c => c.id === categoryId)) return 'unknown';
   if (!isCategorizableType(t.type)) return 'type';
-  if (isMonthLocked(d, t.month)) return 'locked';
+  if (isYearClosed(d, parseMonth(t.month).year)) return 'locked';
   if (categoryId === undefined) delete t.categoryId;
   else t.categoryId = categoryId;
   return null;
@@ -90,7 +91,7 @@ export interface GroupedCategoryResult {
   ignored: number;
 }
 
-/** Applies a category to a selection of entries in one go; entries that cannot take it (type, closed month) are counted as ignored (RG12). */
+/** Applies a category to a selection of entries in one go; entries that cannot take it (type, closed year) are counted as ignored (RG12). */
 export function setCategoryOnSelection(d: BudgetData, ids: string[], categoryId: string | undefined): GroupedCategoryResult {
   let changed = 0;
   for (const id of ids) if (setTransactionCategory(d, id, categoryId) === null) changed += 1;
@@ -100,7 +101,7 @@ export function setCategoryOnSelection(d: BudgetData, ids: string[], categoryId:
 /** Message of a grouped classification (RG12). */
 export function groupedMessage(r: GroupedCategoryResult): string {
   const done = `${r.changed} écriture${r.changed > 1 ? 's' : ''} classée${r.changed > 1 ? 's' : ''}`;
-  return r.ignored > 0 ? `${done}, ${r.ignored} ignorée${r.ignored > 1 ? 's' : ''} (type non catégorisable ou mois clôturé)` : done;
+  return r.ignored > 0 ? `${done}, ${r.ignored} ignorée${r.ignored > 1 ? 's' : ''} (type non catégorisable)` : done;
 }
 
 /**
