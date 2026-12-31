@@ -32,8 +32,8 @@ import { isAnnotationTooLong, matchesEntrySearch } from '../../domain/annotation
 import { useOperationAnnotation } from '../components/useOperationAnnotation';
 import { monthSummary, variableRemaining } from '../../domain/budget';
 import { exceedsEnvelopeCash } from '../../domain/envelopeCash';
-import { money, monthLabel, parseAmount, round2, sanitizeAmountInput } from '../../domain/format';
-import { isMonthLocked, monthLines } from '../../domain/ledger';
+import { money, monthLabel, parseAmount, parseMonth, round2, sanitizeAmountInput } from '../../domain/format';
+import { isMonthLocked, isYearClosed, monthLines } from '../../domain/ledger';
 import type { AccountKind, AccountMovement, MonthKey, MovementTarget, PayMode, TxType } from '../../domain/types';
 import { newId, useStore } from '../state/store';
 import { useUi } from '../state/ui';
@@ -143,6 +143,8 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
   const { data, ledger, update } = useStore();
   const lines = monthLines(data, month);
   const locked = isMonthLocked(data, month);
+  // The categories of the list stay editable on a closed month; only a closed year freezes them (spec 0066, RG1, RG2).
+  const categoryLocked = isYearClosed(data, parseMonth(month).year);
   const [form, setForm] = useState<{ label: string; annotation: string; amount: string; type: TxType; target: string; accountId: string; payMode: PayMode; assignedAccountId: string; transferLineKey: string; date: string; source: string; categoryId: string }>({ label: '', annotation: '', amount: '', type: 'var', target: '', accountId: '', payMode: 'virtuel', assignedAccountId: '', transferLineKey: '', date: '', source: '', categoryId: '' });
   const [filter, setFilter] = useState<{ q: string; type: TxType | 'all'; accountId: string; categoryId: string; flaggedOnly: boolean; uncategorizedOnly: boolean; from: string; to: string; min: string; max: string; target: string; line: string; movementLine: string }>({ q: '', type: focus?.type ?? 'all', accountId: focus?.accountId ?? 'all', categoryId: focus?.categoryId ?? 'all', flaggedOnly: false, uncategorizedOnly: focus?.uncategorized ?? false, from: '', to: '', min: '', max: '', target: focus?.target ?? '', line: '', movementLine: focus?.movementLine ?? '' });
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -661,12 +663,12 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
                 Supprimer la sélection
               </span>
               <span className="bulk-category">
-                <CategorySelect variant="box" categories={categories} value={bulkCategory} label="Catégorie à appliquer à la sélection" disabled={locked} lockedHint={LOCKED_HINT} onChange={setBulkCategory} />
-                <button type="button" className="btn-outline" disabled={locked} title={locked ? LOCKED_HINT : undefined} onClick={applyCategory}>
+                <CategorySelect variant="box" categories={categories} value={bulkCategory} label="Catégorie à appliquer à la sélection" disabled={categoryLocked} lockedHint={LOCKED_HINT} onChange={setBulkCategory} />
+                <button type="button" className="btn-outline" disabled={categoryLocked} title={categoryLocked ? LOCKED_HINT : undefined} onClick={applyCategory}>
                   Classer {picked.length} écriture{picked.length > 1 ? 's' : ''}
                 </button>
               </span>
-              {locked && <span className="field-optional">Mois clôturé : rouvrir le mois pour modifier</span>}
+              {locked && <span className="field-optional">{categoryLocked ? 'Mois clôturé : rouvrir le mois pour modifier' : 'Mois clôturé : seule la catégorie reste modifiable'}</span>}
               {bulkMessage && <span role="status">{bulkMessage}</span>}
             </div>
           )}
@@ -712,7 +714,7 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
                     categories={categories}
                     value={t.categoryId ?? ''}
                     label={`Catégorie de ${t.label}`}
-                    disabled={locked}
+                    disabled={categoryLocked}
                     lockedHint={LOCKED_HINT}
                     onChange={id => update(d => void setTransactionCategory(d, t.id, id || undefined))}
                   />
