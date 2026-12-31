@@ -1,6 +1,7 @@
 import { categoryUsage, isCategorizableType, nextCategoryHue, parseCategoryName } from '../domain/categories';
 import { isMonthLocked } from '../domain/ledger';
-import { monthInSentence, parseBudgetInput, planBudgetCopy } from '../domain/categoryBudgets';
+import { monthInSentence, ofMonthName, parseBudgetInput, planBudgetCopy, planBudgetSpread, type BudgetSpreadPlan } from '../domain/categoryBudgets';
+import { money, MONTH_NAMES, parseMonth } from '../domain/format';
 import type { BudgetData, MonthKey } from '../domain/types';
 
 /*
@@ -142,4 +143,41 @@ export function copyBudgetsMessage(r: BudgetCopyResult): string {
   if (r.copied === 0) return r.sourceCount === 0 ? `Aucun budget en ${monthInSentence(r.source)}` : 'Rien à copier';
   const done = `${r.copied} budget${r.copied > 1 ? 's' : ''} copié${r.copied > 1 ? 's' : ''} depuis ${monthInSentence(r.source)}`;
   return r.ignored > 0 ? `${done}, ${r.ignored} ignoré${r.ignored > 1 ? 's' : ''} (déjà un budget ce mois-ci)` : done;
+}
+
+/**
+ * Writes the budget of `month` into the following months of its year (spec 0067, RG1 to RG5): only those without a budget for the category and
+ * not closed. Nothing is written when `month` has no budget or is December. Returns what was done.
+ */
+export function applyBudgetToFollowingMonths(d: BudgetData, categoryId: string, month: MonthKey): BudgetSpreadPlan {
+  const plan = planBudgetSpread(d, categoryId, month);
+  const { amount, toFill } = plan;
+  if (amount !== null && toFill.length > 0) d.categoryBudgets = [...(d.categoryBudgets ?? []), ...toFill.map(m => ({ categoryId, month: m, amount }))];
+  return plan;
+}
+
+/** Message shown instead of the confirmation when there is no month to fill (spec 0067, RG9). */
+export const NOTHING_TO_APPLY = 'Rien à appliquer : aucun mois suivant à remplir';
+
+/** « de février à décembre 2027 », or « en décembre 2027 » when a single month follows. */
+function spreadPeriod({ following }: BudgetSpreadPlan): string {
+  const first = following[0];
+  const last = following[following.length - 1];
+  return first === last ? `en ${monthInSentence(last)}` : `${ofMonthName(first)} à ${monthInSentence(last)}`;
+}
+
+/** Lines of the confirmation (RG8): amount, months to fill and period, then the months kept and closed if any. */
+export function spreadConfirmLines(plan: BudgetSpreadPlan): string[] {
+  const { toFill, kept, closed } = plan;
+  const lines = [`${money(plan.amount ?? 0)} sur ${toFill.length} mois sans budget, ${spreadPeriod(plan)}.`];
+  if (kept > 0) lines.push(kept > 1 ? `${kept} mois ont déjà un budget et le conservent.` : '1 mois a déjà un budget et le conserve.');
+  if (closed > 0) lines.push(closed > 1 ? `${closed} mois clôturés ne sont pas modifiés.` : '1 mois clôturé n’est pas modifié.');
+  return lines;
+}
+
+/** Message shown once applied (RG10): « Courses : 400,00 € appliqué à 9 mois (février à décembre 2027) ». */
+export function spreadDoneMessage(categoryName: string, plan: BudgetSpreadPlan): string {
+  const { following } = plan;
+  const period = following.length > 1 ? `${MONTH_NAMES[parseMonth(following[0]).month]} à ${monthInSentence(following[following.length - 1])}` : spreadPeriod(plan);
+  return `✓ ${categoryName} : ${money(plan.amount ?? 0)} appliqué à ${plan.toFill.length} mois (${period})`;
 }

@@ -1,4 +1,5 @@
-import { addMonths, monthLabel, MONTH_NAMES, parseMonth, round2 } from './format';
+import { addMonths, monthKey, monthLabel, MONTH_NAMES, parseMonth, round2 } from './format';
+import { isMonthLocked } from './ledger';
 import type { BudgetData, CategoryBudget, MonthKey } from './types';
 
 /*
@@ -62,6 +63,36 @@ export function planBudgetCopy(d: BudgetData, month: MonthKey): BudgetCopyPlan {
     if (budgetOf(d, b.categoryId, month) === null) toCopy.push({ categoryId: b.categoryId, month, amount: b.amount });
   }
   return { source, sourceCount: fromSource.length, toCopy, ignored: fromSource.length - toCopy.length };
+}
+
+/** What applying the budget of a month to the following months would do (spec 0067). */
+export interface BudgetSpreadPlan {
+  /** Budget of the month shown; null = none, so nothing can be applied (RG6). */
+  amount: number | null;
+  /** From the month after the month shown to December of the same year; empty in December (RG7). */
+  following: MonthKey[];
+  /** Following months to fill: no budget for the category and not closed (RG2). */
+  toFill: MonthKey[];
+  /** Following months left alone because they already have a budget, 0 included (RG3). */
+  kept: number;
+  /** Following months without budget left alone because they are closed, alone or with their year (RG2). */
+  closed: number;
+}
+
+/** Computes what « Appliquer aux mois suivants » would write. Pure: nothing is written. Each following month is counted once. */
+export function planBudgetSpread(d: BudgetData, categoryId: string, month: MonthKey): BudgetSpreadPlan {
+  const { year, month: index } = parseMonth(month);
+  const following = Array.from({ length: 11 - index }, (_, i) => monthKey(year, index + 1 + i));
+  const amount = budgetOf(d, categoryId, month);
+  const toFill: MonthKey[] = [];
+  let kept = 0;
+  let closed = 0;
+  for (const m of following) {
+    if (budgetOf(d, categoryId, m) !== null) kept += 1;
+    else if (isMonthLocked(d, m)) closed += 1;
+    else toFill.push(m);
+  }
+  return { amount, following, toFill: amount === null ? [] : toFill, kept, closed };
 }
 
 /** « octobre 2026 » (lower case, for a sentence). */

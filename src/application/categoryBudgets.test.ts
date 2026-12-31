@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { copyBudgetsMessage, copyPreviousMonthBudgets, deleteCategory, renameCategory, setCategoryBudget } from './categories';
-import { budgetOf, ofMonthName, planBudgetCopy } from '../domain/categoryBudgets';
+import { applyBudgetToFollowingMonths, copyBudgetsMessage, copyPreviousMonthBudgets, deleteCategory, NOTHING_TO_APPLY, renameCategory, setCategoryBudget, spreadConfirmLines, spreadDoneMessage } from './categories';
+import { budgetOf, ofMonthName, planBudgetCopy, planBudgetSpread } from '../domain/categoryBudgets';
 import { withDefaultCategories } from '../domain/categories';
 import { emptyData } from '../domain/empty';
+import { money } from '../domain/format';
 import type { BudgetData } from '../domain/types';
 
 /* Spec 0054 : saisie des budgets par catégorie. */
@@ -168,5 +169,140 @@ describe('copier les budgets du mois précédent (spec 0057)', () => {
   it('libellé du bouton : élision devant une voyelle', () => {
     expect(ofMonthName('2026-10')).toBe('d’octobre');
     expect(ofMonthName('2026-03')).toBe('de mars');
+  });
+});
+
+/* Spec 0067 : appliquer le budget d'une catégorie aux mois suivants. */
+
+describe('appliquer aux mois suivants (spec 0067)', () => {
+  const JAN = '2027-01';
+  const FEB_TO_DEC = ['02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map(m => `2027-${m}`);
+  const seeded = (amount = '400') => {
+    const d = fresh();
+    setCategoryBudget(d, ALI, JAN, amount);
+    return d;
+  };
+  const closeMonthOf = (d: BudgetData, m: string) => {
+    d.months[m] = { closed: true } as BudgetData['months'][string];
+  };
+  /** Everything but the budgets of the categories. */
+  const rest = (d: BudgetData) => JSON.stringify({ ...d, categoryBudgets: undefined });
+
+  it('CA1 : février à décembre reçoivent 400, pas janvier 2028', () => {
+    const d = seeded();
+    applyBudgetToFollowingMonths(d, ALI, JAN);
+    for (const m of FEB_TO_DEC) expect(budgetOf(d, ALI, m)).toBe(400);
+    expect(budgetOf(d, ALI, '2028-01')).toBeNull();
+    expect(d.categoryBudgets).toHaveLength(12);
+  });
+  it('CA2 : les autres catégories, les mois avant M et les autres années sont inchangés', () => {
+    const d = fresh();
+    setCategoryBudget(d, ALI, '2027-03', '400');
+    setCategoryBudget(d, ALI, '2027-01', '100');
+    setCategoryBudget(d, ALI, '2028-04', '7');
+    setCategoryBudget(d, LOG, '2027-03', '800');
+    setCategoryBudget(d, LOG, '2027-05', '900');
+    applyBudgetToFollowingMonths(d, ALI, '2027-03');
+    expect(budgetOf(d, ALI, '2027-01')).toBe(100);
+    expect(budgetOf(d, ALI, '2027-02')).toBeNull();
+    expect(budgetOf(d, ALI, '2027-03')).toBe(400);
+    expect(budgetOf(d, ALI, '2028-04')).toBe(7);
+    expect(d.categoryBudgets?.filter(b => b.categoryId === LOG)).toEqual([
+      { categoryId: LOG, month: '2027-03', amount: 800 },
+      { categoryId: LOG, month: '2027-05', amount: 900 },
+    ]);
+  });
+  it('CA3 : 450 et 0 déjà saisis sont conservés et comptés', () => {
+    const d = seeded();
+    setCategoryBudget(d, ALI, '2027-04', '450');
+    setCategoryBudget(d, ALI, '2027-06', '0');
+    const r = applyBudgetToFollowingMonths(d, ALI, JAN);
+    expect(budgetOf(d, ALI, '2027-04')).toBe(450);
+    expect(budgetOf(d, ALI, '2027-06')).toBe(0);
+    expect(budgetOf(d, ALI, '2027-05')).toBe(400);
+    expect(r).toMatchObject({ kept: 2, closed: 0 });
+    expect(r.toFill).toHaveLength(9);
+  });
+  it('CA4 : un mois clôturé sans budget reste sans budget et est compté', () => {
+    const d = seeded();
+    closeMonthOf(d, '2027-02');
+    const r = applyBudgetToFollowingMonths(d, ALI, JAN);
+    expect(budgetOf(d, ALI, '2027-02')).toBeNull();
+    expect(budgetOf(d, ALI, '2027-03')).toBe(400);
+    expect(r).toMatchObject({ kept: 0, closed: 1 });
+  });
+  it('un mois clôturé qui a déjà un budget est compté une seule fois, comme conservé', () => {
+    const d = seeded();
+    setCategoryBudget(d, ALI, '2027-02', '50');
+    closeMonthOf(d, '2027-02');
+    expect(planBudgetSpread(d, ALI, JAN)).toMatchObject({ kept: 1, closed: 0 });
+  });
+  it('CA5 : un budget de 0 s’applique', () => {
+    const d = seeded('0');
+    applyBudgetToFollowingMonths(d, ALI, JAN);
+    for (const m of FEB_TO_DEC) expect(budgetOf(d, ALI, m)).toBe(0);
+  });
+  it('CA6 : sans budget sur M, rien n’est écrit', () => {
+    const d = fresh();
+    const r = applyBudgetToFollowingMonths(d, ALI, JAN);
+    expect(r.toFill).toEqual([]);
+    expect(d.categoryBudgets).toBeUndefined();
+  });
+  it('CA7 : en décembre, rien n’est écrit, ni sur l’année suivante', () => {
+    const d = fresh();
+    setCategoryBudget(d, ALI, '2027-12', '400');
+    const r = applyBudgetToFollowingMonths(d, ALI, '2027-12');
+    expect(r).toMatchObject({ following: [], toFill: [] });
+    expect(d.categoryBudgets).toHaveLength(1);
+  });
+  it('CA8 : tout est déjà saisi ou clôturé, rien ne change', () => {
+    const d = seeded();
+    for (const m of FEB_TO_DEC.slice(1)) setCategoryBudget(d, ALI, m, '1');
+    closeMonthOf(d, '2027-02');
+    const before = JSON.stringify(d);
+    const r = applyBudgetToFollowingMonths(d, ALI, JAN);
+    expect(r.toFill).toEqual([]);
+    expect(JSON.stringify(d)).toBe(before);
+    expect(NOTHING_TO_APPLY).toBe('Rien à appliquer : aucun mois suivant à remplir');
+  });
+  it('CA8 : année clôturée, aucun mois à remplir', () => {
+    const d = seeded();
+    d.closes[2027] = { closed: true } as BudgetData['closes'][number];
+    expect(applyBudgetToFollowingMonths(d, ALI, JAN)).toMatchObject({ toFill: [], closed: 11 });
+  });
+  it('CA9 : rien d’autre que les budgets de catégorie ne change (réel, soldes, lignes du Budget)', () => {
+    const d = seeded();
+    d.transactions.push({ id: 't1', month: JAN, day: 3, label: 'x', amount: 20, type: 'var', target: 'courses', categoryId: ALI });
+    const before = rest(d);
+    applyBudgetToFollowingMonths(d, ALI, JAN);
+    expect(rest(d)).toBe(before);
+  });
+  it('confirmation : montant, nombre de mois, période, mois conservés et clôturés (RG8)', () => {
+    const d = seeded();
+    expect(spreadConfirmLines(planBudgetSpread(d, ALI, JAN))).toEqual([`${money(400)} sur 11 mois sans budget, de février à décembre 2027.`]);
+    setCategoryBudget(d, ALI, '2027-04', '450');
+    setCategoryBudget(d, ALI, '2027-05', '450');
+    closeMonthOf(d, '2027-02');
+    closeMonthOf(d, '2027-03');
+    expect(spreadConfirmLines(planBudgetSpread(d, ALI, JAN)).slice(1)).toEqual(['2 mois ont déjà un budget et le conservent.', '2 mois clôturés ne sont pas modifiés.']);
+  });
+  it('accords au singulier, période d’un seul mois et élision', () => {
+    const d = fresh();
+    setCategoryBudget(d, ALI, '2027-11', '400');
+    const november = planBudgetSpread(d, ALI, '2027-11');
+    expect(spreadConfirmLines(november)).toEqual([`${money(400)} sur 1 mois sans budget, en décembre 2027.`]);
+    expect(spreadDoneMessage('Courses', november)).toBe(`✓ Courses : ${money(400)} appliqué à 1 mois (en décembre 2027)`);
+    setCategoryBudget(d, ALI, '2027-03', '400');
+    setCategoryBudget(d, ALI, '2027-05', '1');
+    closeMonthOf(d, '2027-04');
+    const march = planBudgetSpread(d, ALI, '2027-03');
+    expect(spreadConfirmLines(march)[0]).toContain('d’avril à décembre 2027');
+    expect(spreadConfirmLines(march)).toContain('1 mois clôturé n’est pas modifié.');
+    // November already has its budget from above: from June, it is the only month kept.
+    setCategoryBudget(d, ALI, '2027-06', '400');
+    expect(spreadConfirmLines(planBudgetSpread(d, ALI, '2027-06'))).toContain('1 mois a déjà un budget et le conserve.');
+  });
+  it('message de résultat (RG10)', () => {
+    expect(spreadDoneMessage('Courses', planBudgetSpread(seeded(), ALI, JAN))).toBe(`✓ Courses : ${money(400)} appliqué à 11 mois (février à décembre 2027)`);
   });
 });
