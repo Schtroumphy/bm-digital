@@ -12,7 +12,7 @@ import { MovementGap, MovementLines } from '../components/MovementLines';
 import { GOOD, HUE, tone } from '../components/tone';
 import { deleteTransaction, deleteTransactions, transactionsCsv, updateTransaction, setTransactionFlag } from '../../application/actions';
 import { setCategoryOnSelection, setTransactionCategory, groupedMessage } from '../../application/categories';
-import { categoryLabel, isCategorizableType, orderedCategories, parentIdOf, isUncategorized } from '../../domain/categories';
+import { categoryFilterIds, categoryLabel, DIRECT_LABEL, isCategorizableType, orderedCategories, parentIdOf, isUncategorized } from '../../domain/categories';
 import { addManualTransaction, addManualTransfer } from '../../application/manualEntry';
 import type { StatementSource } from '../../application/ports';
 import { ImportWizard } from './ImportWizard';
@@ -43,6 +43,8 @@ import { envelopeLabel } from '../../domain/envelopeLabel';
 const ENVELOPE_PREFIX = 'env:';
 /** Same for an account out of the budget (spec 0042): its choice is written `acc:<id>` and makes the entry an `accin`. */
 const ACCOUNT_PREFIX = 'acc:';
+/** In the category filter, `direct:<id>` keeps only the expenses classed on the parent itself (« Non détaillé », spec 0069, RG6). */
+const DIRECT_PREFIX = 'direct:';
 
 /** Sum of the expenses of a list: an entry of money (`rev`) is never an expense (spec 0015). */
 const spentOf = (xs: { type: TxType; amount: number }[]) => round2(xs.filter(t => t.type !== 'rev' && t.type !== 'envin' && t.type !== 'accin').reduce((a, t) => a + t.amount, 0));
@@ -58,6 +60,8 @@ export interface OperationsFocus {
   target?: string;
   /** Opens the tab on the entries of one category (id), or of none (`uncategorized`). */
   categoryId?: string;
+  /** With `categoryId`: leaves its subcategories out (spec 0069, RG6). */
+  directOnly?: boolean;
   uncategorized?: boolean;
   /** Opens the tab on the operations and transfers of one account. */
   accountId?: string;
@@ -146,7 +150,7 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
   // The categories of the list stay editable on a closed month; only a closed year freezes them (spec 0066, RG1, RG2).
   const categoryLocked = isYearClosed(data, parseMonth(month).year);
   const [form, setForm] = useState<{ label: string; annotation: string; amount: string; type: TxType; target: string; accountId: string; payMode: PayMode; assignedAccountId: string; transferLineKey: string; date: string; source: string; categoryId: string }>({ label: '', annotation: '', amount: '', type: 'var', target: '', accountId: '', payMode: 'virtuel', assignedAccountId: '', transferLineKey: '', date: '', source: '', categoryId: '' });
-  const [filter, setFilter] = useState<{ q: string; type: TxType | 'all'; accountId: string; categoryId: string; flaggedOnly: boolean; uncategorizedOnly: boolean; from: string; to: string; min: string; max: string; target: string; line: string; movementLine: string }>({ q: '', type: focus?.type ?? 'all', accountId: focus?.accountId ?? 'all', categoryId: focus?.categoryId ?? 'all', flaggedOnly: false, uncategorizedOnly: focus?.uncategorized ?? false, from: '', to: '', min: '', max: '', target: focus?.target ?? '', line: '', movementLine: focus?.movementLine ?? '' });
+  const [filter, setFilter] = useState<{ q: string; type: TxType | 'all'; accountId: string; categoryId: string; flaggedOnly: boolean; uncategorizedOnly: boolean; from: string; to: string; min: string; max: string; target: string; line: string; movementLine: string }>({ q: '', type: focus?.type ?? 'all', accountId: focus?.accountId ?? 'all', categoryId: focus?.categoryId ? `${focus.directOnly ? DIRECT_PREFIX : ''}${focus.categoryId}` : 'all', flaggedOnly: false, uncategorizedOnly: focus?.uncategorized ?? false, from: '', to: '', min: '', max: '', target: focus?.target ?? '', line: '', movementLine: focus?.movementLine ?? '' });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const scrollTo = (el: HTMLDivElement | null) => el?.scrollIntoView({ block: 'center' });
   // Accounts of the filter list, sorted by theme (the sort is stable: the order inside a theme is unchanged).
@@ -218,6 +222,11 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
   const lineMovementIds = new Set(lineEntries ? [...lineEntries.toLine, ...lineEntries.passedOn].map(mv => mv.id) : []);
   const lineTxIds = new Set(lineEntries?.assigned.map(t => t.id) ?? []);
   const txs = data.transactions.filter(t => t.month === month);
+  // Category filter (spec 0069): a parent keeps its subcategories too, unless « Non détaillé » was asked for.
+  const categories = data.categories ?? [];
+  const directOnly = filter.categoryId.startsWith(DIRECT_PREFIX);
+  const filterCategoryId = directOnly ? filter.categoryId.slice(DIRECT_PREFIX.length) : filter.categoryId;
+  const filterCategoryIds = filterCategoryId === 'all' ? null : categoryFilterIds(categories, filterCategoryId, directOnly);
   const assignedSpent = spentOf(txs.filter(isTransactionOffBudget));
   const shown = txs
     .filter(t => filter.type === 'all' || t.type === filter.type)
@@ -227,7 +236,7 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
     .filter(t => !filter.line || `${t.type}|${t.target}` === filter.line)
     .filter(t => matchesEntrySearch(t, filter.q))
     .filter(t => !filter.flaggedOnly || t.flagged === true)
-    .filter(t => filter.categoryId === 'all' || t.categoryId === filter.categoryId)
+    .filter(t => !filterCategoryIds || (t.categoryId !== undefined && filterCategoryIds.has(t.categoryId)))
     .filter(t => !filter.uncategorizedOnly || isUncategorized(data, t))
     .filter(t => (!filter.from || bankDateOf(t, data) >= filter.from) && (!filter.to || bankDateOf(t, data) <= filter.to))
     .filter(t => (minAmount === null || t.amount >= minAmount) && (maxAmount === null || t.amount <= maxAmount))
@@ -367,7 +376,11 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
     ];
   }
 
-  const categories = data.categories ?? [];
+  // Choices of the category filter. « Non détaillé » has no choice of its own: it is listed, after its parent, only while it is active.
+  const categoryFilterOptions: [string, string][] = [['all', 'Toutes les catégories'], ...orderedCategories(categories).flatMap(({ category }): [string, string][] => {
+    const option: [string, string] = [category.id, categoryLabel(category)];
+    return directOnly && category.id === filterCategoryId ? [option, [filter.categoryId, `${categoryLabel(category)} · ${DIRECT_LABEL}`]] : [option];
+  })];
   const parentIdOfFilter = (id: string) => {
     const category = categories.find(c => c.id === id);
     return category && parentIdOf(category, categories);
@@ -599,14 +612,14 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
               <div>
                 <Menu
                   pill
-                  options={[['all', 'Toutes les catégories'], ...orderedCategories(data.categories ?? []).map(({ category }) => [category.id, categoryLabel(category)] as [string, string])]}
+                  options={categoryFilterOptions}
                   value={filter.categoryId}
                   onPick={id => setFilter(f => ({ ...f, categoryId: id }))}
                   render={(id, name) => (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       {/* Spec 0068: a subcategory is indented in the open list only (CSS), not in the closed pill. */}
                       {parentIdOfFilter(id) && <span className="menu-indent" aria-hidden="true" />}
-                      {id !== 'all' && <span className="dot is-10" style={{ background: tone((data.categories ?? []).find(c => c.id === id)?.hue ?? 0).base }} />}
+                      {id !== 'all' && <span className="dot is-10" style={{ background: tone(categories.find(c => c.id === id.replace(DIRECT_PREFIX, ''))?.hue ?? 0).base }} />}
                       {name}
                     </span>
                   )}

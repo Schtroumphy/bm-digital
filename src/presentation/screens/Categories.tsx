@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { addCategory, copyBudgetsMessage, copyPreviousMonthBudgets, deleteCategory, HAS_CHILDREN_MESSAGE, renameCategory, setCategoryBudget, setCategoryEmoji, setCategoryParent, usedMessage } from '../../application/categories';
 import { budgetOf, monthInSentence, ofMonthName, parseBudgetInput, planBudgetCopy, type BudgetGap } from '../../domain/categoryBudgets';
-import { categoryBreakdown, categoryEmoji, categoryEntries, categoryLabel, categoryUsage, childrenOf, EMOJI_CHOICES, orderedCategories, parentIdOf, parseCategoryName, pieSlices, type CategoryShare } from '../../domain/categories';
+import { categoryBreakdown, categoryEmoji, categoryEntries, categoryLabel, categoryUsage, childrenOf, DIRECT_LABEL, EMOJI_CHOICES, orderedCategories, parentIdOf, parseCategoryName, pieSlices, type CategoryShare } from '../../domain/categories';
 import { categoryIndicators, type IndicatorRow } from '../../domain/categoryIndicators';
 import { currentMonthKey, MONTH_SHORT, money, monthLabel, parseMonth, percent, rawNumber } from '../../domain/format';
 import type { Category, MonthKey } from '../../domain/types';
@@ -51,7 +51,7 @@ export function CategoriesScreen({ month, onOpenOperations }: { month: MonthKey;
         ))}
       </div>
       <div id={`cat-panel-${tab}`} role="tabpanel" aria-labelledby={`cat-tab-${tab}`}>
-        {tab === 'indicateurs' && <IndicatorsSection key={month} month={month} showBudgets={showBudgets} onToggleBudgets={toggleBudgets} />}
+        {tab === 'indicateurs' && <IndicatorsSection key={month} month={month} showBudgets={showBudgets} onToggleBudgets={toggleBudgets} onOpenOperations={onOpenOperations} />}
         {tab === 'repartition' && <BreakdownSection key={month} month={month} />}
         {tab === 'gerer' && <ManageSection key={month} month={month} onOpenOperations={onOpenOperations} />}
       </div>
@@ -142,9 +142,6 @@ function ShareRow({ row, max, month, active, dimmed, open, onHover, onToggle }: 
   );
 }
 
-/** Label of « Non détaillé » (spec 0068): the expenses classed on a parent itself, inside its group. */
-const DIRECT_LABEL = 'Non détaillé';
-
 /** Operations of a category for the month, listed in place. */
 function EntryList({ id, name, month, categoryId }: { id: string; name: string; month: MonthKey; categoryId: string | null }) {
   const { data } = useStore();
@@ -226,6 +223,10 @@ const rowName = (r: IndicatorRow) => (r.direct ? DIRECT_LABEL : r.category ? cat
 /** Key of a row of the table: a parent and its « Non détaillé » share the same category id. */
 const rowKey = (r: IndicatorRow) => `${r.category?.id ?? 'none'}${r.direct ? '-direct' : ''}`;
 
+/** Filter of the Opérations screen for one row of the table (spec 0069, RG5 to RG7). */
+const rowFocus = (r: IndicatorRow): OperationsFocus =>
+  r.category ? { categoryId: r.category.id, directOnly: r.direct, label: rowName(r) } : { uncategorized: true, label: rowName(r) };
+
 /** « janv.–oct. 2026 », or « janv. 2026 » for a single month. */
 function referenceLabel(months: MonthKey[]): string {
   const first = parseMonth(months[0]);
@@ -233,8 +234,8 @@ function referenceLabel(months: MonthKey[]): string {
   return months.length === 1 ? `${MONTH_SHORT[first.month]} ${first.year}` : `${MONTH_SHORT[first.month]}–${MONTH_SHORT[last.month]} ${last.year}`;
 }
 
-/** Tab « Indicateurs » (spec 0052): the month shown against the monthly average of its year, over the past months only. Read only. */
-function IndicatorsSection({ month, showBudgets, onToggleBudgets }: { month: MonthKey; showBudgets: boolean; onToggleBudgets: () => void }) {
+/** Tab « Indicateurs » (spec 0052): the month shown against the monthly average of its year, over the past months only. Read only; a right click on a row opens its operations (spec 0069). */
+function IndicatorsSection({ month, showBudgets, onToggleBudgets, onOpenOperations }: { month: MonthKey; showBudgets: boolean; onToggleBudgets: () => void; onOpenOperations: (f: OperationsFocus) => void }) {
   const { data } = useStore();
   const [openId, setOpenId] = useState<string | null>(null);
   // Operations unfolded inside an open group (spec 0068).
@@ -272,6 +273,11 @@ function IndicatorsSection({ month, showBudgets, onToggleBudgets }: { month: Mon
     setOpenId(id);
     window.setTimeout(() => document.getElementById(`cat-ind-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0);
   };
+  /** Right click on a row (spec 0069, RG1): the screen Opérations instead of the menu of the browser. */
+  const openRow = (e: React.MouseEvent, row: IndicatorRow) => {
+    e.preventDefault();
+    onOpenOperations(rowFocus(row));
+  };
   /** One line of the table. An open group (spec 0068) is followed by its detail, otherwise an open line by its operations. */
   const renderRow = (row: IndicatorRow, isOpen: boolean, onToggle: () => void, isChild = false) => {
     const name = row.direct ? DIRECT_LABEL : (row.category?.name ?? 'Sans catégorie');
@@ -280,9 +286,9 @@ function IndicatorsSection({ month, showBudgets, onToggleBudgets }: { month: Mon
     const what = row.children ? 'le détail' : 'les opérations';
     return (
       <Fragment key={key}>
-        <div id={`cat-ind-${key}`} className={`cat-ind-row${row.category ? '' : ' is-none'}${showBudgets ? ' has-budget' : ''}${isChild ? ' is-child' : ''}`} role="row">
+        <div id={`cat-ind-${key}`} className={`cat-ind-row${row.category ? '' : ' is-none'}${showBudgets ? ' has-budget' : ''}${isChild ? ' is-child' : ''}`} role="row" onContextMenu={e => openRow(e, row)}>
           <span className="dot is-9" role="presentation" aria-hidden="true" style={{ background: color }} />
-          <span role="cell" className="cat-name" title={rowName(row)}>{rowName(row)}</span>
+          <span role="cell" className="cat-name" title={`${rowName(row)}\nClic droit : voir les opérations`}>{rowName(row)}</span>
           <b role="cell" className="num">{money(row.amount)}</b>
           {showBudgets && <span role="cell" className="num cat-avg">{row.budget !== null ? money(row.budget) : '—'}</span>}
           {showBudgets && (row.budgetGap ? <GapChip v={row.budgetGap} cell /> : <span role="cell" className="num cat-avg">—</span>)}
