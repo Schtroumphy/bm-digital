@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 
 /** Confirmation modal before a destructive action. Escape or « Annuler » closes without change; the confirm button is focused. */
-export function ConfirmModal({ title, message, confirmLabel = 'Supprimer', onConfirm, onClose }: { title: string; message: string; confirmLabel?: string; onConfirm: () => void; onClose: () => void }) {
+export function ConfirmModal({ title, message, confirmLabel = 'Supprimer', onConfirm, onClose }: { title: string; message: ReactNode; confirmLabel?: string; onConfirm: () => void; onClose: () => void }) {
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
