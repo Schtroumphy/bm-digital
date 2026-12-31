@@ -2,7 +2,7 @@ import { categoryLabel, orderedCategories } from '../../domain/categories';
 import type { Category } from '../../domain/types';
 import { toneVars } from './tone';
 
-/** « Rouvrir le mois pour modifier » : why the list is disabled on a closed month (RG10). */
+/** « Rouvrir le mois pour modifier » : why the list is disabled (forms on a closed month; everywhere on a closed year, spec 0066). */
 export const LOCKED_HINT = 'Rouvrir le mois pour modifier';
 
 /** Options of a list of categories (spec 0068, RG12): subcategories follow their parent, indented with non-breaking spaces (a native `option` takes no CSS). */
