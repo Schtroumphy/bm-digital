@@ -40,6 +40,31 @@ export const EMOJI_CHOICES: readonly string[] = [
   '🧸', '🏃', '💇', '🔧', '🛋️', '💰', '🏦', '📦', '🧡', '💙', '💛', '👩🏿',
 ];
 
+/*
+ * Subcategories (spec 0068): one level only. The link is `Category.parentId`; entries, rules and budgets keep their own category id.
+ */
+
+/**
+ * The parent that really applies to a category, or undefined (first level). A parent that is unknown, the category itself, or itself
+ * attached to another one is ignored (spec 0068, RG2, RG6): data that break the rules can never hide a category.
+ */
+export function parentIdOf(c: Category, categories: Category[]): string | undefined {
+  const parent = categories.find(p => p.id === c.parentId);
+  if (!parent || parent.id === c.id) return undefined;
+  const grandParent = categories.find(p => p.id === parent.parentId);
+  return grandParent && grandParent.id !== parent.id ? undefined : parent.id;
+}
+
+/** Subcategories of a category, in the order of the list. */
+export const childrenOf = (categories: Category[], id: string): Category[] => categories.filter(c => parentIdOf(c, categories) === id);
+
+/** The list for the drop-downs and « Gérer » (spec 0068, RG12): each first-level category followed by its subcategories. */
+export function orderedCategories(categories: Category[]): { category: Category; isChild: boolean }[] {
+  return categories
+    .filter(c => parentIdOf(c, categories) === undefined)
+    .flatMap(c => [{ category: c, isChild: false }, ...childrenOf(categories, c.id).map(child => ({ category: child, isChild: true }))]);
+}
+
 /** Name compared without case, accents and outer spaces (RG1). */
 export const normalizeCategoryName = (name: string): string =>
   name.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
@@ -96,6 +121,10 @@ export interface CategoryShare {
   /** Percent of the month's total, unrounded. */
   share: number;
   count: number;
+  /** « Non détaillé » (spec 0068): the entries classed on the parent itself, listed inside its group. `category` is then the parent. */
+  direct?: boolean;
+  /** Detail of a group (spec 0068): all its subcategories, even at 0, then « Non détaillé ». Absent = no subcategory. */
+  children?: CategoryShare[];
 }
 
 export interface CategoryBreakdown {
@@ -103,7 +132,7 @@ export interface CategoryBreakdown {
   total: number;
   /** Counted expenses with no category (RG19). */
   uncategorizedCount: number;
-  /** Categories with at least one expense, by decreasing amount then alphabetical order (RG18). */
+  /** First-level categories with at least one expense (their subcategories included), by decreasing amount then alphabetical order (RG18). */
   rows: CategoryShare[];
   /** « Sans catégorie », shown last; null when it holds nothing. */
   none: CategoryShare | null;
@@ -115,7 +144,8 @@ const counted = (d: BudgetData, t: Transaction, month: MonthKey): boolean => t.m
 /**
  * Breakdown of a month by category (RG16 to RG19). The month is the budget month of the entry (`month`, not the bank date). An entry of a
  * month with no expenses (future, not initialised) gives an empty breakdown. An `envin` entry is never counted and carries no category.
- * An entry whose category no longer exists counts as « Sans catégorie ».
+ * An entry whose category no longer exists counts as « Sans catégorie ». A parent adds up its own entries and those of its
+ * subcategories (spec 0068, RG7); each entry is counted once in the total (RG8).
  */
 export function categoryBreakdown(d: BudgetData, month: MonthKey): CategoryBreakdown {
   const categories = d.categories ?? [];
@@ -137,16 +167,41 @@ export function categoryBreakdown(d: BudgetData, month: MonthKey): CategoryBreak
   }
   total = round2(total);
   const share = (amount: number) => (total > 0 ? (amount / total) * 100 : 0);
+  const line = (category: Category, amount: number, count: number): CategoryShare => ({ category, amount: round2(amount), share: share(round2(amount)), count });
+  const byAmount = (a: CategoryShare, b: CategoryShare) => b.amount - a.amount || a.category!.name.localeCompare(b.category!.name, 'fr');
   const rows: CategoryShare[] = categories
-    .filter(c => sums.has(c.id))
-    .map(c => {
-      const s = sums.get(c.id)!;
-      const amount = round2(s.amount);
-      return { category: c, amount, share: share(amount), count: s.count };
+    .filter(c => parentIdOf(c, categories) === undefined)
+    .flatMap(c => {
+      const own = sums.get(c.id);
+      // Every subcategory is listed, at 0 too; the group itself appears only when something was spent in it.
+      const subs = childrenOf(categories, c.id);
+      if (!own && !subs.some(child => sums.has(child.id))) return [];
+      const children = subs.map(child => line(child, sums.get(child.id)?.amount ?? 0, sums.get(child.id)?.count ?? 0)).sort(byAmount);
+      const row = line(c, children.reduce((sum, x) => sum + x.amount, own?.amount ?? 0), children.reduce((sum, x) => sum + x.count, own?.count ?? 0));
+      if (children.length === 0) return [row];
+      return [{ ...row, children: own ? [...children, { ...line(c, own.amount, own.count), direct: true }] : children }];
     })
-    .sort((a, b) => b.amount - a.amount || a.category!.name.localeCompare(b.category!.name, 'fr'));
+    .sort(byAmount);
   const amount = round2(noneAmount);
   return { total, uncategorizedCount: noneCount, rows, none: noneCount > 0 ? { category: null, amount, share: share(amount), count: noneCount } : null };
+}
+
+/**
+ * Amount of a category in a breakdown: a first-level category with its whole group, a subcategory alone; `direct` = only the entries
+ * classed on the category itself. 0 when it has nothing that month. `id` null = « Sans catégorie ».
+ */
+export function amountOf(b: CategoryBreakdown, id: string | null, direct = false): number {
+  if (id === null) return b.none?.amount ?? 0;
+  for (const row of b.rows) {
+    if (row.category!.id === id) {
+      if (!direct) return row.amount;
+      // No subcategory: the whole row is direct. A group without « Non détaillé » has nothing direct.
+      return row.children ? (row.children.find(x => x.direct)?.amount ?? 0) : row.amount;
+    }
+    const child = row.children?.find(x => !x.direct && x.category!.id === id);
+    if (child) return child.amount;
+  }
+  return 0;
 }
 
 export interface PieSlice {
@@ -191,7 +246,8 @@ export interface CategoryEntry {
 /**
  * Entries behind one row of the breakdown (RG28): those `categoryBreakdown` counted for that category in that month, newest first.
  * `categoryId` null = the « Sans catégorie » row (no category, or one that no longer exists). Same selection as the breakdown, so the
- * amounts always add up to the row: `envin` never, nothing out of the budget or assigned, budget month.
+ * amounts always add up to the row: `envin` never, nothing out of the budget or assigned, budget month. For a parent (spec 0068), these
+ * are its direct entries only (« Non détaillé »); those of its subcategories are listed under each of them.
  */
 export function categoryEntries(d: BudgetData, month: MonthKey, categoryId: string | null): CategoryEntry[] {
   const known = new Set((d.categories ?? []).map(c => c.id));
@@ -210,26 +266,37 @@ export interface CategoryYearRow {
   total: number;
   /** Mean over the months that have a figure; null when none. */
   average: number | null;
+  /** « Non détaillé » (spec 0068): direct expenses of a parent, inside its group. */
+  direct?: boolean;
+  /** Detail of a group (spec 0068): all its subcategories, even at 0, then « Non détaillé ». Absent = no subcategory. */
+  children?: CategoryYearRow[];
 }
 
 /**
- * Expenses of a year by category: one row per category in the order of the categories list, « Sans catégorie » last, the rows with nothing
- * all year left out. Each month is the `categoryBreakdown` of that month, so the figures match the monthly screen.
+ * Expenses of a year by category: one row per first-level category in the order of the categories list (with the detail of its
+ * subcategories, spec 0068), « Sans catégorie » last, the rows with nothing all year left out. Each month is the `categoryBreakdown`
+ * of that month, so the figures match the monthly screen.
  */
 export function categoryYear(d: BudgetData, year: number): { rows: CategoryYearRow[]; totals: (number | null)[]; total: number; average: number | null } {
+  const categories = d.categories ?? [];
   const keys = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}` as MonthKey);
   const live = keys.map(k => !!d.months[k]?.initialized);
   const breakdowns = keys.map((k, i) => (live[i] ? categoryBreakdown(d, k) : null));
-  const build = (category: Category | null): CategoryYearRow => {
-    const values = breakdowns.map(b => (b === null ? null : (category === null ? b.none?.amount : b.rows.find(r => r.category!.id === category.id)?.amount) ?? 0));
-    return summarise(category, values);
-  };
   const summarise = (category: Category | null, values: (number | null)[]): CategoryYearRow => {
     const vs = values.filter((v): v is number => v !== null);
     const total = round2(vs.reduce((a, b) => a + b, 0));
     return { category, values, total, average: vs.length ? round2(total / vs.length) : null };
   };
-  const rows = [...(d.categories ?? []).map(build), build(null)].filter(r => r.total !== 0);
+  const build = (category: Category | null, direct = false): CategoryYearRow =>
+    summarise(category, breakdowns.map(b => (b === null ? null : amountOf(b, category?.id ?? null, direct))));
+  const group = (category: Category): CategoryYearRow => {
+    const row = build(category);
+    const children = childrenOf(categories, category.id).map(c => build(c));
+    if (children.length === 0) return row;
+    const direct = { ...build(category, true), direct: true };
+    return { ...row, children: direct.total !== 0 ? [...children, direct] : children };
+  };
+  const rows = [...categories.filter(c => parentIdOf(c, categories) === undefined).map(group), build(null)].filter(r => r.total !== 0);
   const totals = breakdowns.map(b => (b === null ? null : b.total));
   const all = summarise(null, totals);
   return { rows, totals, total: all.total, average: all.average };

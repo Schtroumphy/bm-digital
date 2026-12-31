@@ -1,4 +1,4 @@
-import { categoryBreakdown } from './categories';
+import { amountOf, categoryBreakdown, childrenOf, parentIdOf } from './categories';
 import { budgetGap, budgetOf, type BudgetGap } from './categoryBudgets';
 import { addMonths, compareMonths, round2 } from './format';
 import type { BudgetData, Category, MonthKey } from './types';
@@ -54,6 +54,10 @@ export interface IndicatorRow {
   budgetGap: BudgetGap | null;
   /** Amounts of the last `TREND_MONTHS` months, the month shown last; null = future month, no point (RG9). */
   trend: (number | null)[];
+  /** « Non détaillé » (spec 0068): direct expenses of a parent, inside its group. Never has a budget. */
+  direct?: boolean;
+  /** Detail of a group (spec 0068): all its subcategories, even at 0 without budget, then « Non détaillé ». Absent = no subcategory. */
+  children?: IndicatorRow[];
 }
 
 export interface IndicatorSummary {
@@ -101,19 +105,17 @@ export function categoryIndicators(d: BudgetData, month: MonthKey, today: MonthK
     if (!b) cache.set(m, (b = categoryBreakdown(d, m)));
     return b;
   };
-  /** Amount of one category (null id = « Sans catégorie ») in a month. */
-  const amountIn = (m: MonthKey, id: string | null): number => {
-    const b = breakdownOf(m);
-    return (id === null ? b.none?.amount : b.rows.find(r => r.category!.id === id)?.amount) ?? 0;
-  };
   const averageOf = (get: (m: MonthKey) => number): number | null =>
     reference.length === 0 ? null : round2(reference.reduce((sum, m) => sum + get(m), 0) / reference.length);
 
-  const build = (category: Category | null): IndicatorRow => {
+  // A first-level category adds up its group (spec 0068, RG7); `direct` keeps only its own entries. The budget stays the category's
+  // own one (RG10, RG11): the parent's budget is compared with the group, the budgets of the subcategories are never added to it.
+  const build = (category: Category | null, direct = false): IndicatorRow => {
     const id = category?.id ?? null;
-    const amount = amountIn(month, id);
-    const average = averageOf(m => amountIn(m, id));
-    const budget = withBudgets && id !== null ? budgetOf(d, id, month) : null;
+    const amountIn = (m: MonthKey) => amountOf(breakdownOf(m), id, direct);
+    const amount = amountIn(month);
+    const average = averageOf(amountIn);
+    const budget = withBudgets && !direct && id !== null ? budgetOf(d, id, month) : null;
     return {
       category,
       amount,
@@ -121,15 +123,23 @@ export function categoryIndicators(d: BudgetData, month: MonthKey, today: MonthK
       budgetGap: budget === null ? null : budgetGap(amount, budget),
       average,
       variation: average === null || isCurrent ? null : variation(amount, average),
-      trend: trendMonths.map(m => (compareMonths(m, today) > 0 ? null : amountIn(m, id))),
+      trend: trendMonths.map(m => (compareMonths(m, today) > 0 ? null : amountIn(m))),
     };
   };
 
   const categories = d.categories ?? [];
-  const all = [...categories.map(build), build(null)];
+  const group = (category: Category): IndicatorRow => {
+    const row = build(category);
+    // Spec 0068: every subcategory is listed, with or without an expense or a budget.
+    const children = childrenOf(categories, category.id).map(c => build(c));
+    if (children.length === 0) return row;
+    const direct = { ...build(category, true), direct: true };
+    return { ...row, children: direct.amount > 0 ? [...children, direct] : children };
+  };
+  const all = [...categories.filter(c => parentIdOf(c, categories) === undefined).map(group), build(null)];
   // RG7: an expense this month or a non-zero average; the « Sans catégorie » row comes last whatever the order.
   const spending = (r: IndicatorRow) => r.amount > 0 || (r.average ?? 0) > 0;
-  const kept = all.filter(r => spending(r) || r.budget !== null);
+  const kept = all.filter(r => spending(r) || r.budget !== null || !!r.children?.some(c => c.budget !== null));
   const real = kept.filter(r => r.category !== null);
   const none = kept.filter(r => r.category === null);
   const sorted = [...real].sort((a, b) =>

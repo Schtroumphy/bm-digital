@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { addCategory, copyBudgetsMessage, copyPreviousMonthBudgets, deleteCategory, renameCategory, setCategoryBudget, setCategoryEmoji, usedMessage } from '../../application/categories';
+import { addCategory, copyBudgetsMessage, copyPreviousMonthBudgets, deleteCategory, HAS_CHILDREN_MESSAGE, renameCategory, setCategoryBudget, setCategoryEmoji, setCategoryParent, usedMessage } from '../../application/categories';
 import { budgetOf, monthInSentence, ofMonthName, parseBudgetInput, planBudgetCopy, type BudgetGap } from '../../domain/categoryBudgets';
-import { categoryBreakdown, categoryEmoji, categoryEntries, categoryUsage, EMOJI_CHOICES, parseCategoryName, pieSlices, type CategoryShare } from '../../domain/categories';
+import { categoryBreakdown, categoryEmoji, categoryEntries, categoryLabel, categoryUsage, childrenOf, EMOJI_CHOICES, orderedCategories, parentIdOf, parseCategoryName, pieSlices, type CategoryShare } from '../../domain/categories';
 import { categoryIndicators, type IndicatorRow } from '../../domain/categoryIndicators';
 import { currentMonthKey, MONTH_SHORT, money, monthLabel, parseMonth, percent, rawNumber } from '../../domain/format';
 import type { Category, MonthKey } from '../../domain/types';
@@ -96,29 +96,53 @@ function BreakdownSection({ month }: { month: MonthKey }) {
   );
 }
 
-function ShareRow({ row, max, month, active, dimmed, open, onHover, onToggle }: { row: CategoryShare; max: number; month: MonthKey; active: boolean; dimmed: boolean; open: boolean; onHover: (id: string | null) => void; onToggle: (id: string) => void }) {
+/**
+ * One row of the breakdown. A group (spec 0068) is folded by default and unfolds into its subcategories, each of them a `ShareRow` too
+ * (`onHover` absent: only first-level rows are linked to the pie). Any other row unfolds into its operations.
+ */
+function ShareRow({ row, max, month, active, dimmed, open, onHover, onToggle }: { row: CategoryShare; max: number; month: MonthKey; active?: boolean; dimmed?: boolean; open: boolean; onHover?: (id: string | null) => void; onToggle: (id: string) => void }) {
+  const [openChild, setOpenChild] = useState<string | null>(null);
   const id = row.category?.id ?? 'none';
-  const name = row.category?.name ?? 'Sans catégorie';
+  const name = row.direct ? DIRECT_LABEL : (row.category?.name ?? 'Sans catégorie');
+  const emoji = row.category && !row.direct ? categoryEmoji(row.category) : '';
+  const domId = `cat-detail-${id}${row.direct ? '-direct' : ''}`;
+  const color = row.category ? tone(row.category.hue).base : 'var(--neutral-fill)';
   return (
-    <div className={`cat-share${active ? ' is-active' : ''}${dimmed ? ' is-dimmed' : ''}`} onMouseEnter={() => onHover(id)} onMouseLeave={() => onHover(null)}>
+    <div className={`cat-share${active ? ' is-active' : ''}${dimmed ? ' is-dimmed' : ''}`} onMouseEnter={() => onHover?.(id)} onMouseLeave={() => onHover?.(null)}>
       <div className="cat-share-main">
-        <button type="button" className={`cat-row cat-row-btn${row.category ? '' : ' is-none'}`} aria-expanded={open} aria-controls={`cat-detail-${id}`} onClick={() => onToggle(id)} onFocus={() => onHover(id)} onBlur={() => onHover(null)}>
-          <span className="dot is-9" style={{ background: row.category ? tone(row.category.hue).base : 'var(--neutral-fill)' }} />
-          <span className="cat-name">{row.category && categoryEmoji(row.category) ? `${categoryEmoji(row.category)} ` : ''}{name}</span>
+        <button type="button" className={`cat-row cat-row-btn${row.category ? '' : ' is-none'}`} aria-expanded={open} aria-controls={domId} onClick={() => onToggle(id)} onFocus={() => onHover?.(id)} onBlur={() => onHover?.(null)}>
+          <span className="dot is-9" style={{ background: color }} />
+          <span className="cat-name is-share">
+            {/* Kept on every row, empty without subcategories (spec 0068), so that the names stay aligned. */}
+            <span className="cat-chevron">{row.children && <Icon name={open ? 'chevronDown' : 'chevronRight'} size={13} />}</span>
+            {emoji ? `${emoji} ` : ''}
+            {name}
+          </span>
           <b className="num">{money(row.amount)}</b>
           <span className="num">{percent(row.share)}</span>
           <span className="num cat-count">({row.count})</span>
           <span className="progress" aria-hidden="true">
-            <span style={{ display: 'block', height: '100%', borderRadius: 99, width: `${max > 0 ? (row.amount / max) * 100 : 0}%`, background: row.category ? tone(row.category.hue).base : 'var(--neutral-fill)' }} />
+            <span style={{ display: 'block', height: '100%', borderRadius: 99, width: `${max > 0 ? (row.amount / max) * 100 : 0}%`, background: color }} />
           </span>
         </button>
       </div>
-      {open && (
-        <EntryList id={`cat-detail-${id}`} name={name} month={month} categoryId={row.category?.id ?? null} />
-      )}
+      {open &&
+        (row.children ? (
+          <div id={domId} className="cat-children" role="group" aria-label={`Détail : ${name}`}>
+            {row.children.map(child => {
+              const key = `${child.category!.id}${child.direct ? '-direct' : ''}`;
+              return <ShareRow key={key} row={child} max={max} month={month} open={openChild === key} onToggle={() => setOpenChild(o => (o === key ? null : key))} />;
+            })}
+          </div>
+        ) : (
+          <EntryList id={domId} name={name} month={month} categoryId={row.category?.id ?? null} />
+        ))}
     </div>
   );
 }
+
+/** Label of « Non détaillé » (spec 0068): the expenses classed on a parent itself, inside its group. */
+const DIRECT_LABEL = 'Non détaillé';
 
 /** Operations of a category for the month, listed in place. */
 function EntryList({ id, name, month, categoryId }: { id: string; name: string; month: MonthKey; categoryId: string | null }) {
@@ -197,7 +221,9 @@ function SortHead({ label, k, sort, onSort, num = false }: { label: string; k: S
   );
 }
 
-const rowName = (r: IndicatorRow) => `${r.category && categoryEmoji(r.category) ? `${categoryEmoji(r.category)} ` : ''}${r.category?.name ?? 'Sans catégorie'}`;
+const rowName = (r: IndicatorRow) => (r.direct ? DIRECT_LABEL : r.category ? categoryLabel(r.category) : 'Sans catégorie');
+/** Key of a row of the table: a parent and its « Non détaillé » share the same category id. */
+const rowKey = (r: IndicatorRow) => `${r.category?.id ?? 'none'}${r.direct ? '-direct' : ''}`;
 
 /** « janv.–oct. 2026 », or « janv. 2026 » for a single month. */
 function referenceLabel(months: MonthKey[]): string {
@@ -210,6 +236,8 @@ function referenceLabel(months: MonthKey[]): string {
 function IndicatorsSection({ month, showBudgets, onToggleBudgets }: { month: MonthKey; showBudgets: boolean; onToggleBudgets: () => void }) {
   const { data } = useStore();
   const [openId, setOpenId] = useState<string | null>(null);
+  // Operations unfolded inside an open group (spec 0068).
+  const [openChildId, setOpenChildId] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort | null>(null);
   const r = categoryIndicators(data, month, currentMonthKey(), showBudgets);
   const s = r.summary;
@@ -221,15 +249,18 @@ function IndicatorsSection({ month, showBudgets, onToggleBudgets }: { month: Mon
   const real = r.rows.filter(x => x.category !== null);
   const none = r.rows.filter(x => x.category === null);
   const dir = sort?.dir === 'desc' ? -1 : 1;
-  const sortedReal = !sort
-    ? [...real].sort(byOrder)
-    : [...real].sort((a, b) => {
+  const compare = !sort
+    ? byOrder
+    : (a: IndicatorRow, b: IndicatorRow) => {
         if (sort.key === 'name') return dir * a.category!.name.localeCompare(b.category!.name, 'fr');
         const va = SORT_VALUE[sort.key](a);
         const vb = SORT_VALUE[sort.key](b);
         if (va === null || vb === null) return va === vb ? byOrder(a, b) : va === null ? 1 : -1; // no value: last, both ways
         return dir * (va - vb) || byOrder(a, b);
-      });
+      };
+  const sortedReal = [...real].sort(compare);
+  /** Detail of a group, in the order of the sort, « Non détaillé » always last. */
+  const sortedChildren = (children: IndicatorRow[]) => [...children].sort((a, b) => Number(!!a.direct) - Number(!!b.direct) || compare(a, b));
   const rows = [...sortedReal, ...none];
   const half = Math.ceil(rows.length / 2);
   const parts = [rows.slice(0, half), rows.slice(half)].filter(p => p.length > 0);
@@ -240,15 +271,67 @@ function IndicatorsSection({ month, showBudgets, onToggleBudgets }: { month: Mon
     setOpenId(id);
     window.setTimeout(() => document.getElementById(`cat-ind-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0);
   };
+  /** One line of the table. An open group (spec 0068) is followed by its detail, otherwise an open line by its operations. */
+  const renderRow = (row: IndicatorRow, isOpen: boolean, onToggle: () => void, isChild = false) => {
+    const name = row.direct ? DIRECT_LABEL : (row.category?.name ?? 'Sans catégorie');
+    const color = row.category ? tone(row.category.hue).base : 'var(--neutral-fill)';
+    const key = rowKey(row);
+    const what = row.children ? 'le détail' : 'les opérations';
+    return (
+      <Fragment key={key}>
+        <div id={`cat-ind-${key}`} className={`cat-ind-row${row.category ? '' : ' is-none'}${showBudgets ? ' has-budget' : ''}${isChild ? ' is-child' : ''}`} role="row">
+          <span className="dot is-9" role="presentation" aria-hidden="true" style={{ background: color }} />
+          <span role="cell" className="cat-name" title={rowName(row)}>{rowName(row)}</span>
+          <b role="cell" className="num">{money(row.amount)}</b>
+          {showBudgets && <span role="cell" className="num cat-avg">{row.budget !== null ? money(row.budget) : '—'}</span>}
+          {showBudgets && (row.budgetGap ? <GapChip v={row.budgetGap} cell /> : <span role="cell" className="num cat-avg">—</span>)}
+          {row.average !== null && row.variation ? (
+            <>
+              <span role="cell" className="num cat-avg">{money(row.average)}</span>
+              <GapChip v={row.variation} cell />
+            </>
+          ) : row.average !== null && r.isCurrent ? (
+            <>
+              <span role="cell" className="num cat-avg">{money(row.average)}</span>
+              <span role="cell" className="num cat-avg" title={CURRENT_MONTH}>—</span>
+            </>
+          ) : (
+            <>
+              {NO_REFERENCE_CELL}
+              {NO_REFERENCE_CELL}
+            </>
+          )}
+          <span role="cell">
+            <Sparkline values={row.trend} labels={labels} color={color} width={showBudgets ? 52 : 86} />
+          </span>
+          <span role="cell">
+            <button type="button" className="icon-link" aria-expanded={isOpen} aria-controls={`cat-detail-${key}`} aria-label={`${isOpen ? 'Masquer' : 'Voir'} ${what} : ${name}`} title={`Voir ${what}`} onClick={onToggle}>
+              <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={15} />
+            </button>
+          </span>
+        </div>
+        {isOpen &&
+          (row.children ? (
+            <div id={`cat-detail-${key}`} className="cat-ind-children">
+              {sortedChildren(row.children).map(child => renderRow(child, openChildId === rowKey(child), () => setOpenChildId(o => (o === rowKey(child) ? null : rowKey(child))), true))}
+            </div>
+          ) : (
+            <EntryList id={`cat-detail-${key}`} name={name} month={month} categoryId={row.category?.id ?? null} />
+          ))}
+      </Fragment>
+    );
+  };
   /** Rise / fall column of the strip: the category is a button (RG16); « — » and a message when there is nothing to click. */
   const pick = (label: string, row: IndicatorRow | null, empty: string) => {
     const clickable = hasReference && row !== null && row.variation !== null;
+    // A group (spec 0068) unfolds into its detail, not into operations.
+    const action = row?.children ? 'Voir le détail' : 'Voir les opérations';
     return (
       <div className="dash-kpi">
         <div className="kpi-label">{label}</div>
         <div className="dash-val cat-kpi-name">
           {clickable ? (
-            <button type="button" className="cat-kpi-btn" aria-label={`Voir les opérations : ${row.category?.name}`} title="Voir les opérations" onClick={() => open(row)}>
+            <button type="button" className="cat-kpi-btn" aria-label={`${action} : ${row.category?.name}`} title={action} onClick={() => open(row)}>
               {rowName(row)}
             </button>
           ) : (
@@ -329,48 +412,7 @@ function IndicatorsSection({ month, showBudgets, onToggleBudgets }: { month: Mon
                   </div>
                 </div>
                 <div role="rowgroup">
-                  {part.map(row => {
-                    const name = row.category?.name ?? 'Sans catégorie';
-                    const color = row.category ? tone(row.category.hue).base : 'var(--neutral-fill)';
-                    const id = row.category?.id ?? 'none';
-                    const isOpen = openId === id;
-                    return (
-                      <Fragment key={id}>
-                      <div id={`cat-ind-${id}`} className={`cat-ind-row${row.category ? '' : ' is-none'}${showBudgets ? ' has-budget' : ''}`} role="row">
-                        <span className="dot is-9" role="presentation" aria-hidden="true" style={{ background: color }} />
-                        <span role="cell" className="cat-name" title={rowName(row)}>{rowName(row)}</span>
-                        <b role="cell" className="num">{money(row.amount)}</b>
-                        {showBudgets && <span role="cell" className="num cat-avg">{row.budget !== null ? money(row.budget) : '—'}</span>}
-                        {showBudgets && (row.budgetGap ? <GapChip v={row.budgetGap} cell /> : <span role="cell" className="num cat-avg">—</span>)}
-                        {row.average !== null && row.variation ? (
-                          <>
-                            <span role="cell" className="num cat-avg">{money(row.average)}</span>
-                            <GapChip v={row.variation} cell />
-                          </>
-                        ) : row.average !== null && r.isCurrent ? (
-                          <>
-                            <span role="cell" className="num cat-avg">{money(row.average)}</span>
-                            <span role="cell" className="num cat-avg" title={CURRENT_MONTH}>—</span>
-                          </>
-                        ) : (
-                          <>
-                            {NO_REFERENCE_CELL}
-                            {NO_REFERENCE_CELL}
-                          </>
-                        )}
-                        <span role="cell">
-                          <Sparkline values={row.trend} labels={labels} color={color} width={showBudgets ? 52 : 86} />
-                        </span>
-                        <span role="cell">
-                          <button type="button" className="icon-link" aria-expanded={isOpen} aria-controls={`cat-detail-${id}`} aria-label={`${isOpen ? 'Masquer' : 'Voir'} les opérations : ${name}`} title="Voir les opérations" onClick={() => toggle(row)}>
-                            <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={15} />
-                          </button>
-                        </span>
-                      </div>
-                      {isOpen && <EntryList id={`cat-detail-${id}`} name={name} month={month} categoryId={row.category?.id ?? null} />}
-                      </Fragment>
-                    );
-                  })}
+                  {part.map(row => renderRow(row, openId === rowKey(row), () => toggle(row)))}
                 </div>
               </div>
             ))}
@@ -422,7 +464,7 @@ function ManageSection({ month, onOpenOperations }: { month: MonthKey; onOpenOpe
       {message && <div className="alert-box" role="alert">{message}</div>}
       {categories.length === 0 && <div className="empty">Aucune catégorie, ajoutes-en une</div>}
       <div className="cat-cards">
-        {categories.map(c => (
+        {orderedCategories(categories).map(({ category: c }) => (
           <ManageCard key={c.id} category={c} categories={categories} month={month} onMessage={setMessage} onOpenOperations={onOpenOperations} />
         ))}
       </div>
@@ -437,6 +479,10 @@ function ManageCard({ category: c, categories, month, onMessage, onOpenOperation
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
   const used = categoryUsage(data, c.id);
+  // Spec 0068: one level only, so a category with subcategories cannot be attached, nor deleted.
+  const hasChildren = childrenOf(categories, c.id).length > 0;
+  const parentId = parentIdOf(c, categories);
+  const parents = categories.filter(p => p.id !== c.id && parentIdOf(p, categories) === undefined);
   const save = () => {
     if (editing === null) return;
     const parsed = parseCategoryName(editing, categories, c.id);
@@ -476,7 +522,7 @@ function ManageCard({ category: c, categories, month, onMessage, onOpenOperation
     </span>
   );
   return (
-    <div className="panel cat-card" style={toneVars(c.hue)}>
+    <div className={`panel cat-card${parentId ? ' is-child' : ''}`} style={toneVars(c.hue)}>
       <div className="cat-card-head">
         <span className="dot is-9" style={{ background: tone(c.hue).base }} />
         {emojiPicker}
@@ -488,7 +534,23 @@ function ManageCard({ category: c, categories, month, onMessage, onOpenOperation
       </div>
       <div className="cat-card-body">
         {error && <span className="cat-error" role="alert">{error}</span>}
-        <div className="cat-count">{used} dépense{used > 1 ? 's' : ''}</div>
+        {/* A parent counts only the expenses classed on itself (spec 0068): said so, since its group holds more. */}
+        <div className="cat-count">
+          {used} dépense{used > 1 ? 's' : ''}
+          {hasChildren ? ` directe${used > 1 ? 's' : ''}` : ''}
+        </div>
+        {/* The tooltip is on the label: a disabled field does not show its own in every browser. */}
+        <label className="cat-parent" title={hasChildren ? HAS_CHILDREN_MESSAGE : undefined}>
+          <span className="cat-count">Catégorie parente</span>
+          <select className="su-select" disabled={hasChildren} value={parentId ?? ''} aria-label={`Catégorie parente de ${c.name}`} onChange={e => { const next = e.target.value || undefined; onMessage(''); update(d => void setCategoryParent(d, c.id, next)); }}>
+            <option value="">Aucune</option>
+            {parents.map(p => (
+              <option key={p.id} value={p.id}>
+                {categoryLabel(p)}
+              </option>
+            ))}
+          </select>
+        </label>
         <BudgetField key={`${c.id}-${month}`} category={c} month={month} />
         <div className="cat-card-actions">
           {editing === null ? (
@@ -499,7 +561,7 @@ function ManageCard({ category: c, categories, month, onMessage, onOpenOperation
               <button type="button" className="btn-outline" aria-label={`Renommer ${c.name}`} onClick={() => setEditing(c.name)}>
                 Renommer
               </button>
-              <button type="button" className="btn-outline is-danger" aria-label={`Supprimer ${c.name}`} disabled={used > 0} title={used > 0 ? usedMessage(used) : undefined} onClick={remove}>
+              <button type="button" className="btn-outline is-danger" aria-label={`Supprimer ${c.name}`} disabled={hasChildren || used > 0} title={hasChildren ? HAS_CHILDREN_MESSAGE : used > 0 ? usedMessage(used) : undefined} onClick={remove}>
                 Supprimer
               </button>
             </>

@@ -12,7 +12,7 @@ import { MovementGap, MovementLines } from '../components/MovementLines';
 import { GOOD, HUE, tone } from '../components/tone';
 import { deleteTransaction, deleteTransactions, transactionsCsv, updateTransaction, setTransactionFlag } from '../../application/actions';
 import { setCategoryOnSelection, setTransactionCategory, groupedMessage } from '../../application/categories';
-import { categoryLabel, isCategorizableType, isUncategorized } from '../../domain/categories';
+import { categoryLabel, isCategorizableType, orderedCategories, parentIdOf, isUncategorized } from '../../domain/categories';
 import { addManualTransaction, addManualTransfer } from '../../application/manualEntry';
 import type { StatementSource } from '../../application/ports';
 import { ImportWizard } from './ImportWizard';
@@ -368,6 +368,10 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
   }
 
   const categories = data.categories ?? [];
+  const parentIdOfFilter = (id: string) => {
+    const category = categories.find(c => c.id === id);
+    return category && parentIdOf(category, categories);
+  };
   const formCategory = categories.some(c => c.id === form.categoryId) ? form.categoryId : '';
   const add = () => {
     if (transfer || isAnnotationTooLong(form.annotation) || !amount || amount < 0 || !target || locked || accountRefused || lineBlocker || cashRefused || !isRealDate(entryDate)) return;
@@ -595,11 +599,13 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
               <div>
                 <Menu
                   pill
-                  options={[['all', 'Toutes les catégories'], ...(data.categories ?? []).map(c => [c.id, categoryLabel(c)] as [string, string])]}
+                  options={[['all', 'Toutes les catégories'], ...orderedCategories(data.categories ?? []).map(({ category }) => [category.id, categoryLabel(category)] as [string, string])]}
                   value={filter.categoryId}
                   onPick={id => setFilter(f => ({ ...f, categoryId: id }))}
                   render={(id, name) => (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {/* Spec 0068: a subcategory is indented in the open list only (CSS), not in the closed pill. */}
+                      {parentIdOfFilter(id) && <span className="menu-indent" aria-hidden="true" />}
                       {id !== 'all' && <span className="dot is-10" style={{ background: tone((data.categories ?? []).find(c => c.id === id)?.hue ?? 0).base }} />}
                       {name}
                     </span>

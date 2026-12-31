@@ -1,4 +1,4 @@
-import { categoryUsage, isCategorizableType, nextCategoryHue, parseCategoryName } from '../domain/categories';
+import { categoryUsage, childrenOf, isCategorizableType, nextCategoryHue, parentIdOf, parseCategoryName } from '../domain/categories';
 import { parseMonth } from '../domain/format';
 import { isYearClosed } from '../domain/ledger';
 import { monthInSentence, parseBudgetInput, planBudgetCopy } from '../domain/categoryBudgets';
@@ -40,16 +40,44 @@ export function setCategoryEmoji(d: BudgetData, id: string, emoji: string): stri
   return null;
 }
 
+/** Why a category that has subcategories can neither be attached (spec 0068, RG2) nor deleted (RG5). */
+export const HAS_CHILDREN_MESSAGE = 'A déjà des sous-catégories';
+
+/**
+ * Attaches a category to a parent, or detaches it (`parentId` undefined). Only the link changes: ids, entries, import rules and budgets
+ * are untouched (spec 0068, RG3), so it is reversible and allowed with closed months. One level only (RG1, RG2).
+ * Returns an error message in French, or null when applied.
+ */
+export function setCategoryParent(d: BudgetData, id: string, parentId: string | undefined): string | null {
+  const list = d.categories ?? [];
+  if (!list.some(c => c.id === id)) return 'Catégorie introuvable';
+  if (parentId !== undefined) {
+    const parent = list.find(c => c.id === parentId);
+    if (!parent) return 'Catégorie parente introuvable';
+    if (parentId === id) return 'Une catégorie ne peut pas être sa propre parente';
+    if (childrenOf(list, id).length > 0) return HAS_CHILDREN_MESSAGE;
+    if (parentIdOf(parent, list) !== undefined) return 'Une sous-catégorie ne peut pas être parente';
+  }
+  d.categories = list.map(c => {
+    if (c.id !== id) return c;
+    const { parentId: _old, ...rest } = c;
+    return parentId === undefined ? rest : { ...rest, parentId };
+  });
+  return null;
+}
+
 /** Message shown on the disabled « Supprimer » button of a used category (RG5). */
 export const usedMessage = (count: number): string => `Utilisée par ${count} dépense${count > 1 ? 's' : ''}`;
 
 /**
- * Deletes a category that no entry carries, all months together (RG5). Remembered import rules lose their category (RG14).
+ * Deletes a category that no entry carries, all months together (RG5), and that has no subcategory (spec 0068, RG5). Remembered import
+ * rules lose their category (RG14).
  * Returns an error message, or null when deleted.
  */
 export function deleteCategory(d: BudgetData, id: string): string | null {
   const list = d.categories ?? [];
   if (!list.some(c => c.id === id)) return 'Catégorie introuvable';
+  if (childrenOf(list, id).length > 0) return HAS_CHILDREN_MESSAGE;
   const used = categoryUsage(d, id);
   if (used > 0) return usedMessage(used);
   d.categories = list.filter(c => c.id !== id);

@@ -286,6 +286,8 @@ export interface Category {
   hue: number;
   /** Emoji chosen for the category; absent = the one suggested by `categoryEmoji` from its name. */
   emoji?: string;
+  /** Parent category (spec 0068): absent = first level. One level only; an unknown parent is ignored (`parentIdOf`). */
+  parentId?: string;
 }
 
 /**
