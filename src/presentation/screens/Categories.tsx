@@ -5,6 +5,7 @@ import { categoryBreakdown, categoryEmoji, categoryEntries, categoryUsage, EMOJI
 import { categoryIndicators, type IndicatorRow } from '../../domain/categoryIndicators';
 import { currentMonthKey, MONTH_SHORT, money, monthLabel, parseMonth, percent, rawNumber } from '../../domain/format';
 import type { Category, MonthKey } from '../../domain/types';
+import { ApplyBudgetAction, type SavedDraft } from '../components/ApplyBudgetAction';
 import { CategoryPie } from '../components/CategoryPie';
 import { Icon } from '../components/Icon';
 import { Sparkline } from '../components/Sparkline';
@@ -545,16 +546,16 @@ function BudgetField({ category: c, month }: { category: Category; month: MonthK
     setError('');
     setEditing(true);
   };
-  /** Saves the draft; false (message shown) when it is invalid. */
-  const save = (): boolean => {
+  /** Saves the draft; « invalid » (message shown) saves nothing. */
+  const save = (): SavedDraft => {
     const parsed = parseBudgetInput(draft);
     if ('error' in parsed) {
       setError(parsed.error);
-      return false;
+      return 'invalid';
     }
     update(d => void setCategoryBudget(d, c.id, month, draft));
     setEditing(false);
-    return true;
+    return parsed.value === null ? 'none' : 'budget';
   };
   const cancel = () => {
     setEditing(false);
@@ -563,7 +564,7 @@ function BudgetField({ category: c, month }: { category: Category; month: MonthK
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
       closedByKey.current = true;
-      if (!save()) closedByKey.current = false;
+      if (save() === 'invalid') closedByKey.current = false;
     } else if (e.key === 'Escape') {
       closedByKey.current = true;
       cancel();
@@ -589,6 +590,7 @@ function BudgetField({ category: c, month }: { category: Category; month: MonthK
         )}
       </div>
       {error && <span className="cat-error" role="alert">{error}</span>}
+      <ApplyBudgetAction category={c} month={month} editing={editing} saveDraft={save} />
     </div>
   );
 }
