@@ -50,7 +50,7 @@ export function toRows(d: BudgetData): TableRows {
     start_date: orNull(d.settings.startDate),
   });
 
-  (d.categories ?? []).forEach((c, position) => rows.categories.push({ id: c.id, name: c.name, hue: c.hue, emoji: c.emoji ?? null, position }));
+  (d.categories ?? []).forEach((c, position) => rows.categories.push({ id: c.id, name: c.name, hue: c.hue, emoji: c.emoji ?? null, parent_id: c.parentId ?? null, position }));
 
   (d.categoryBudgets ?? []).forEach(b => rows.category_budgets.push({ category_id: b.categoryId, month: b.month, amount: b.amount }));
 
@@ -478,7 +478,7 @@ export function fromRows(rows: ReadRows): BudgetData | null {
     savingsKey: orUndefined(r.savings_key),
   }));
 
-  const categories: Category[] = byPosition(rows.categories).map(r => ({ id: r.id, name: r.name, hue: r.hue, ...(r.emoji ? { emoji: r.emoji } : {}) }));
+  const categories: Category[] = byPosition(rows.categories).map(r => ({ id: r.id, name: r.name, hue: r.hue, ...(r.emoji ? { emoji: r.emoji } : {}), ...(r.parent_id ? { parentId: r.parent_id } : {}) }));
   const categoryBudgets: CategoryBudget[] = rows.category_budgets.map(r => ({ categoryId: r.category_id, month: r.month, amount: r.amount }));
   const goals: Goal[] = byPosition(rows.goals).map(r => {
     const params = (r.params ?? {}) as { accounts?: unknown; scope?: unknown };

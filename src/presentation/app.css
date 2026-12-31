@@ -1480,6 +1480,9 @@ button.flow-cell:focus-visible { outline: 2px solid var(--ink); outline-offset: 
 .ya-line:hover .ya-label { color: var(--violet-ink); }
 .ya-line { height: 30px; border-top-color: rgba(32, 30, 29, 0.045); }
 .ya-line .ya-label { padding-left: 32px; font-weight: 400; font-size: 12.5px; }
+.ya-line.is-child .ya-label { padding-left: 56px; }
+/* Group of categories (spec 0068): the chevron sits in the left padding, so the dots stay aligned. */
+.ya-group-btn { display: flex; align-items: center; gap: 8px; margin-left: -20px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .ya-syn { background: oklch(0.962 0.014 300); height: 34px; border-top: 0; }
 .ya-syn .ya-label { font-weight: 500; font-size: 12.5px; }
 .ya-syn .ya-cell { font-weight: 500; }
@@ -1493,6 +1496,17 @@ button.flow-cell:focus-visible { outline: 2px solid var(--ink); outline-offset: 
 .cat-row.is-manage { display: flex; gap: 10px; }
 .cat-row.is-manage .cat-name { width: 190px; }
 .cat-name { font-weight: 600; }
+/* Subcategories (spec 0068). The name column is narrowed by the indent, so the amounts stay aligned with the parent's. */
+/* An `Icon` is a block: the name is a flex line so that the chevron stays beside it. */
+.cat-name.is-share { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.cat-chevron { flex: none; width: 13px; }
+.cat-children { margin-left: 24px; border-left: 2px solid var(--hairline); }
+.cat-children .cat-row { grid-template-columns: 14px 164px 110px 70px 50px 1fr; }
+.cat-card.is-child { margin-left: 20px; }
+.menu-indent { display: none; }
+.popmenu .menu-indent { display: inline-block; width: 12px; }
+.cat-parent { display: flex; align-items: center; gap: 8px; }
+.cat-parent .su-select { flex: 1; min-width: 0; }
 .cat-count { color: rgba(32, 30, 29, 0.5); font-size: 12px; }
 .cat-add { display: flex; gap: 10px; margin-bottom: 10px; max-width: 760px; }
 .cat-add .cat-copy { margin-left: auto; white-space: nowrap; }
@@ -1685,6 +1699,13 @@ button.flow-cell:focus-visible { outline: 2px solid var(--ink); outline-offset: 
 .cat-ind-row.is-head > .num, .cat-ind-row.is-head > .sort-head.num { text-align: center; justify-content: center; }
 .cat-ind-row.is-head { font-size: 11.5px; font-weight: 600; color: var(--muted); border-radius: 0; border-bottom: 1px solid var(--hairline); }
 .cat-ind-row.is-none .cat-name { color: var(--muted); }
+/* The whole line is indented, dot included: only the flexible name column narrows, so the figures stay aligned (spec 0068). */
+.cat-ind-row.is-child { padding-left: 30px; }
+.cat-ind-row.is-child .cat-name { font-weight: 500; }
+/* Same columns as above, the minimum of the name lowered by the indent: a tight table does not push the figures either. */
+.cat-ind-row.is-child { grid-template-columns: 12px minmax(48px, 1fr) 74px 86px 148px 86px 24px; }
+.cat-ind-row.has-budget.is-child { grid-template-columns: 10px minmax(16px, 1fr) 54px 54px 124px 68px 120px 52px 20px; }
+.cat-ind-children .cat-detail { margin-left: 50px; }
 .cat-avg { color: var(--muted); }
 .cat-ind-row .num { text-align: right; }
 

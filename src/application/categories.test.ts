@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { addTransaction, deleteTransaction, updateTransaction } from './actions';
 import { addBankAccount } from './bankAccounts';
-import { addCategory, deleteCategory, groupedMessage, renameCategory, setCategoryOnSelection, setTransactionCategory, usedMessage } from './categories';
+import { addCategory, deleteCategory, groupedMessage, renameCategory, HAS_CHILDREN_MESSAGE, setCategoryBudget, setCategoryOnSelection, setCategoryParent, setTransactionCategory, usedMessage } from './categories';
 import { addEnvelope } from './envelopes';
 import { loadBudget } from './loadBudget';
 import { prepareImport, rememberRule, validateImport, type PreviewLine } from './statementImport';
-import { CATEGORY_NAME_MAX, categoryBreakdown, categoryEntries, isUncategorized, pieSlices, defaultCategories, withDefaultCategories } from '../domain/categories';
+import { CATEGORY_NAME_MAX, amountOf, categoryBreakdown, categoryEntries, categoryYear, isUncategorized, orderedCategories, parentIdOf, pieSlices, defaultCategories, withDefaultCategories } from '../domain/categories';
 import { MAIN_ACCOUNT_ID } from '../domain/bank';
+import { categoryIndicators } from '../domain/categoryIndicators';
+import { round2 } from '../domain/format';
 import { emptyData } from '../domain/empty';
 import { Ledger } from '../domain/ledger';
 import type { StatementRow } from '../domain/statement';
@@ -342,6 +344,158 @@ describe('import CSV (RG13, RG14, CA12, CA13)', () => {
     rememberRule(d, 'carrefour', 'depense', undefined, newId, ALI);
     rememberRule(d, 'carrefour', 'depense', undefined, newId, undefined);
     expect(d.importRules![0]).not.toHaveProperty('categoryId');
+  });
+});
+
+/* Spec 0068 : sous-catégories. */
+describe('sous-catégories (spec 0068)', () => {
+  const SNK = 'snk';
+  const BOU = 'bou';
+  const PLA = 'pla';
+  const names = (list: { category: { id: string } | null }[]) => list.map(r => r.category?.id);
+
+  function snacks(): BudgetData {
+    const d = budget();
+    addCategory(d, 'Snacks', SNK);
+    addCategory(d, 'Boulangerie', BOU);
+    addCategory(d, 'Plats à emporter', PLA);
+    addTransaction(d, tx('direct', 30, { categoryId: SNK }));
+    addTransaction(d, tx('pain', 110, { categoryId: BOU }));
+    return d;
+  }
+  const attached = (): BudgetData => {
+    const d = snacks();
+    expect(setCategoryParent(d, BOU, SNK)).toBeNull();
+    return d;
+  };
+
+  it('CA1 (RG3) : rattacher ne change que le lien, même sur un mois clôturé', () => {
+    const d = snacks();
+    setCategoryBudget(d, BOU, M, '60');
+    rememberRule(d, 'fournil', 'depense', undefined, newId, BOU);
+    d.months[M].closed = true;
+    const before = structuredClone(d);
+    expect(setCategoryParent(d, BOU, SNK)).toBeNull();
+    expect(d.categories!.find(c => c.id === BOU)).toEqual({ ...before.categories!.find(c => c.id === BOU), parentId: SNK });
+    expect({ ...d, categories: before.categories }).toEqual(before);
+  });
+
+  it('CA2 (RG7, RG8, RG9) : le parent totalise le groupe, le total du mois ne change pas', () => {
+    const total = categoryBreakdown(snacks(), M).total;
+    const b = categoryBreakdown(attached(), M);
+    expect(b.total).toBe(total);
+    expect(names(b.rows)).toEqual([SNK]);
+    expect(b.rows[0]).toMatchObject({ amount: 140, count: 2, share: 100 });
+    expect(b.rows[0].children!.map(c => [c.category!.id, c.direct ?? false, c.amount])).toEqual([[BOU, false, 110], [SNK, true, 30]]);
+    expect(pieSlices(b)).toHaveLength(1);
+    expect(categoryEntries(attached(), M, SNK).map(e => e.id)).toEqual(['direct']);
+    expect([amountOf(b, SNK), amountOf(b, SNK, true), amountOf(b, BOU)]).toEqual([140, 30, 110]);
+  });
+
+  it('un parent sans dépense directe n’a pas de « Non détaillé » ; une sous-catégorie sans dépense reste listée à 0', () => {
+    const d = attached();
+    setCategoryParent(d, PLA, SNK);
+    d.transactions = d.transactions.filter(t => t.id !== 'direct');
+    const b = categoryBreakdown(d, M);
+    expect(b.rows[0].children!.map(c => [c.category!.id, c.amount, c.count])).toEqual([[BOU, 110, 1], [PLA, 0, 0]]);
+    expect(amountOf(b, SNK, true)).toBe(0);
+    expect(pieSlices(b)).toHaveLength(1);
+  });
+
+  it('les sous-catégories à 0 sont listées dans les trois vues ; un parent à dépenses directes est un groupe', () => {
+    const d = attached();
+    setCategoryParent(d, PLA, SNK);
+    d.transactions = d.transactions.filter(t => t.id !== 'pain');
+    const expected = [[BOU, false], [PLA, false], [SNK, true]];
+    const ids = (rows: { category: { id: string } | null; direct?: boolean }[]) => rows.map(r => [r.category!.id, r.direct ?? false]);
+    expect(ids(categoryBreakdown(d, M).rows[0].children!)).toEqual(expected);
+    expect(ids(categoryIndicators(d, M, '2026-11').rows[0].children!)).toEqual(expected);
+    expect(ids(categoryYear(d, 2026).rows[0].children!)).toEqual(expected);
+  });
+
+  it('un groupe sans dépense ni budget n’a pas de ligne', () => {
+    const d = attached();
+    d.transactions = [];
+    expect(categoryBreakdown(d, M).rows).toEqual([]);
+    expect(categoryIndicators(d, M, '2026-11', true).rows).toEqual([]);
+    expect(categoryYear(d, 2026).rows).toEqual([]);
+  });
+
+  it('CA3, CA4 (RG1, RG2) : refus d’un second niveau et de soi-même', () => {
+    const d = attached();
+    expect(setCategoryParent(d, SNK, ALI)).toBe(HAS_CHILDREN_MESSAGE);
+    expect(setCategoryParent(d, PLA, BOU)).toMatch(/sous-catégorie/);
+    expect(setCategoryParent(d, PLA, PLA)).toMatch(/propre parente/);
+    expect(setCategoryParent(d, PLA, 'inconnue')).toMatch(/introuvable/);
+    expect(setCategoryParent(d, 'inconnue', SNK)).toMatch(/introuvable/);
+    expect(d.categories!.filter(c => c.parentId !== undefined).map(c => c.id)).toEqual([BOU]);
+  });
+
+  it('CA5 (RG5) : un parent ne se supprime pas ; une sous-catégorie suit les règles actuelles', () => {
+    const d = attached();
+    d.transactions = [];
+    expect(deleteCategory(d, SNK)).toBe(HAS_CHILDREN_MESSAGE);
+    expect(deleteCategory(d, BOU)).toBeNull();
+    expect(deleteCategory(d, SNK)).toBeNull();
+  });
+
+  it('CA6 (RG10, RG11) : l’écart du parent porte sur son budget seul et sur le total du groupe', () => {
+    const d = attached();
+    setCategoryBudget(d, SNK, M, '150');
+    setCategoryBudget(d, BOU, M, '60');
+    const [row] = categoryIndicators(d, M, '2026-11', true).rows;
+    expect(row).toMatchObject({ amount: 140, budget: 150, budgetGap: { delta: -10 } });
+    expect(row.children!.find(c => c.category!.id === BOU)).toMatchObject({ budget: 60, budgetGap: { delta: 50 } });
+    expect(row.children!.find(c => c.direct)).toMatchObject({ amount: 30, budget: null });
+  });
+
+  it('RG11 : un parent sans budget n’en affiche aucun ; une sous-catégorie budgétée rend le groupe visible sans dépense', () => {
+    const d = attached();
+    setCategoryParent(d, PLA, SNK);
+    setCategoryBudget(d, PLA, M, '40');
+    d.transactions = [];
+    const [row] = categoryIndicators(d, M, '2026-11', true).rows;
+    expect(row.budget).toBeNull();
+    expect(names(row.children!)).toEqual([BOU, PLA]);
+  });
+
+  it('Indicateurs : la moyenne et la tendance du parent portent sur le groupe', () => {
+    const d = attached();
+    d.months['2026-09'] = { ...structuredClone(d.months[M]) };
+    d.transactions.push(tx('avant', 50, { month: '2026-09', categoryId: BOU }));
+    const [row] = categoryIndicators(d, M, '2026-11').rows;
+    expect(row.average).toBe(round2(50 / 9));
+    expect(row.trend.slice(-2)).toEqual([50, 140]);
+  });
+
+  it('vue annuelle : un groupe par parent, total annuel inchangé', () => {
+    const y = categoryYear(attached(), 2026);
+    expect(y.total).toBe(categoryYear(snacks(), 2026).total);
+    expect(names(y.rows)).toEqual([SNK]);
+    expect(y.rows[0].total).toBe(140);
+    expect(y.rows[0].children!.map(c => [c.category!.id, c.total])).toEqual([[BOU, 110], [SNK, 30]]);
+  });
+
+  it('CA7 : détacher redonne les vues d’avant', () => {
+    const d = attached();
+    expect(setCategoryParent(d, BOU, undefined)).toBeNull();
+    expect(d).toEqual(snacks());
+    expect(categoryBreakdown(d, M)).toEqual(categoryBreakdown(snacks(), M));
+  });
+
+  it('RG6 : un parent inconnu ou déjà rattaché est ignoré', () => {
+    const d = attached();
+    d.categories = d.categories!.map(c => (c.id === BOU ? { ...c, parentId: 'disparue' } : c.id === PLA ? { ...c, parentId: BOU } : c));
+    expect(parentIdOf(d.categories.find(c => c.id === BOU)!, d.categories)).toBeUndefined();
+    expect(names(categoryBreakdown(d, M).rows)).toEqual([BOU, SNK]);
+  });
+
+  it('RG12 : les sous-catégories suivent leur parent', () => {
+    const d = attached();
+    setCategoryParent(d, ALI, SNK);
+    const ordered = orderedCategories(d.categories!).map(x => [x.category.id, x.isChild]);
+    expect(ordered.slice(-4)).toEqual([[SNK, false], [ALI, true], [BOU, true], [PLA, false]]);
+    expect(ordered).toHaveLength(d.categories!.length);
   });
 });
 

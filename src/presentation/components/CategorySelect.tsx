@@ -1,9 +1,13 @@
-import { categoryLabel } from '../../domain/categories';
+import { categoryLabel, orderedCategories } from '../../domain/categories';
 import type { Category } from '../../domain/types';
 import { toneVars } from './tone';
 
 /** « Rouvrir le mois pour modifier » : why the list is disabled (forms on a closed month; everywhere on a closed year, spec 0066). */
 export const LOCKED_HINT = 'Rouvrir le mois pour modifier';
+
+/** Options of a list of categories (spec 0068, RG12): subcategories follow their parent, indented with non-breaking spaces (a native `option` takes no CSS). */
+export const categoryOptions = (categories: Category[]): [string, string][] =>
+  orderedCategories(categories).map(({ category, isChild }) => [category.id, `${isChild ? '\u00a0\u00a0\u00a0\u00a0' : ''}${categoryLabel(category)}`]);
 
 /**
  * Drop-down list of the categories of expenses (spec 0046, RG11): « Sans catégorie » first, then the categories in the order of the list.
@@ -26,9 +30,9 @@ export function CategorySelect({ categories, value, disabled, label = 'Catégori
       onChange={e => onChange(e.target.value)}
     >
       <option value="">Sans catégorie</option>
-      {categories.map(c => (
-        <option key={c.id} value={c.id}>
-          {categoryLabel(c)}
+      {categoryOptions(categories).map(([id, text]) => (
+        <option key={id} value={id}>
+          {text}
         </option>
       ))}
     </select>

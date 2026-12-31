@@ -411,6 +411,7 @@ export type Database = {
           hue: number
           id: string
           name: string
+          parent_id: string | null
           position: number
           user_id: string
         }
@@ -419,6 +420,7 @@ export type Database = {
           hue: number
           id: string
           name: string
+          parent_id?: string | null
           position?: number
           user_id?: string
         }
@@ -427,6 +429,7 @@ export type Database = {
           hue?: number
           id?: string
           name?: string
+          parent_id?: string | null
           position?: number
           user_id?: string
         }
