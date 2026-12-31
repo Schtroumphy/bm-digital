@@ -6,7 +6,7 @@ Fichier : `docs/adr/NNNN-<slug-kebab-case>.md` (numéro à 4 chiffres, croissant
 
 La décision de départ (clean architecture, contexte React, etc.) est dans la section 6 de [`../architecture.md`](../architecture.md).
 
-Dernière ADR : [0048 — Source d'une dépense prévue par un champ `savingsKey`](0048-source-d-une-depense-prevue-par-un-champ-savingskey.md). L'ADR [0045 — Edge Functions Supabase pour les appels à des API tierces](0045-edge-functions-supabase-pour-les-api-tierces.md) est remplacée par la 0046.
+Dernière ADR : [0048 — Source d'une dépense prévue par un champ `savingsKey`](0048-source-d-une-depense-prevue-par-un-champ-savingskey.md). L'ADR [0045 — Edge Functions Supabase pour les appels à des API tierces](0045-edge-functions-supabase-pour-les-api-tierces.md) est remplacée par la 0046. L'ADR 0046 est elle-même obsolète depuis le retrait du bilan annuel (spec 0058).
 
 ## Gabarit
 
