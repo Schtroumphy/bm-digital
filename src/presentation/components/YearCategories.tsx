@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { categoryLabel, categoryYear, type CategoryYearRow } from '../../domain/categories';
+import { categoryLabel, categoryYear, DIRECT_LABEL, type CategoryYearRow } from '../../domain/categories';
 import { currentMonthKey, money, MONTH_SHORT } from '../../domain/format';
 import { useStore } from '../state/store';
 import { Icon } from './Icon';
@@ -20,7 +20,7 @@ export function YearCategories({ year }: { year: number }) {
   const cell = (v: number | null) => (v === null || v === 0 ? dash : money(v));
   const grid = { gridTemplateColumns: '232px repeat(12, minmax(82px, 1fr)) minmax(108px, 1.3fr)' };
   const line = (r: CategoryYearRow, open: boolean, isChild = false) => {
-    const name = r.direct ? 'Non détaillé' : r.category ? categoryLabel(r.category) : 'Sans catégorie';
+    const name = r.direct ? DIRECT_LABEL : r.category ? categoryLabel(r.category) : 'Sans catégorie';
     const label = (
       <>
         <span className="dot" style={{ background: r.category ? tone(r.category.hue).base : 'var(--neutral-fill)' }} />

@@ -58,6 +58,13 @@ export function parentIdOf(c: Category, categories: Category[]): string | undefi
 /** Subcategories of a category, in the order of the list. */
 export const childrenOf = (categories: Category[], id: string): Category[] => categories.filter(c => parentIdOf(c, categories) === id);
 
+/** Label of the expenses classed on a parent itself, inside its group (spec 0068). */
+export const DIRECT_LABEL = 'Non détaillé';
+
+/** Ids a filter on a category covers (spec 0069, RG4 to RG6): the category and its subcategories, or itself alone with `directOnly` (« Non détaillé »). */
+export const categoryFilterIds = (categories: Category[], id: string, directOnly = false): Set<string> =>
+  new Set([id, ...(directOnly ? [] : childrenOf(categories, id).map(c => c.id))]);
+
 /** The list for the drop-downs and « Gérer » (spec 0068, RG12): each first-level category followed by its subcategories. */
 export function orderedCategories(categories: Category[]): { category: Category; isChild: boolean }[] {
   return categories
