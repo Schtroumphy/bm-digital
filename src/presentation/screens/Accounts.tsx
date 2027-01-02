@@ -32,9 +32,9 @@ import { MOVE_LEGEND, attachedMovements, beforeBudgetMovements, realMovements } 
 import { movementsToCsv } from '../../domain/movementsCsv';
 import { budgetStart, fullDate, monthOfDate, periodOf } from '../../domain/periods';
 import { IN_BUDGET_HINT, OPENING_MESSAGE } from '../components/hints';
-import { openingCashRefusal, setEnvelopeOpeningCash } from '../../application/envelopes';
+import { addEnvelope, openingCashRefusal, renameEnvelope, setEnvelopeOpeningCash } from '../../application/envelopes';
 import { envelopeLabel } from '../../domain/envelopeLabel';
-import { envelopeAccountTotal, envelopeCash, envelopesGroupTotals } from '../../domain/envelopeCash';
+import { envelopeAccountTotal, envelopeCash, envelopesGroupTotals, isEmptiedArchivedAccount } from '../../domain/envelopeCash';
 import { money, monthLabel, round2 } from '../../domain/format';
 import { isMonthLocked, monthLines } from '../../domain/ledger';
 import type { AccountKind, BankAccount, MonthKey, TxType } from '../../domain/types';
@@ -81,6 +81,25 @@ export function AccountsActions({ month }: { month: MonthKey }) {
   );
 }
 
+/** « + Nouvelle enveloppe » of the Soldes screen (spec 0070, RG24): created in the current month at 0, then named in place on its card. */
+function AddEnvelopeButton() {
+  const { update } = useStore();
+  const { setEditing } = useUi();
+  return (
+    <div
+      className="btn-dark"
+      onClick={() => {
+        const id = newId('env');
+        update(d => void addEnvelope(d, id));
+        setEditing(`ne:${id}`);
+      }}
+    >
+      <Icon name="plus" size={15} stroke={3} />
+      Nouvelle enveloppe
+    </div>
+  );
+}
+
 type Group = 'main' | 'other' | 'env' | 'sav' | 'inv';
 type Tab = 'view' | 'fav' | 'setup';
 type PanelTab = 'moves' | 'hist';
@@ -113,6 +132,7 @@ const openingDayOf = (d: Parameters<typeof periodOf>[0], a: BankAccount) => dayO
 
 export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; onOpenOperations: (focus: OperationsFocus, month: MonthKey) => void }) {
   const { data, ledger, update } = useStore();
+  const { editing } = useUi();
   const [tab, setTab] = useState<Tab>('view');
   // Account whose movements are open in the side panel (spec 0007, RG15) and the part of it that is shown.
   const [selected, setSelected] = useState<string | null>(null);
@@ -128,7 +148,8 @@ export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; o
   const mismatches = kindMismatches(data);
   const locked = isMonthLocked(data, month);
   // The reserved « Espèces » account is hidden: it holds no money any more (spec 0037, RG21).
-  const listed = data.accounts.filter(a => a.id !== CASH_ACCOUNT_ID);
+  // From its archive month, the account of an archived envelope leaves the screen when it ends the month with no money and no cash (spec 0070, RG10).
+  const listed = data.accounts.filter(a => a.id !== CASH_ACCOUNT_ID && !isEmptiedArchivedAccount(data, a.id, month, ledger.bankMonth(a.id, month)?.balance ?? 0));
   const active = listed.filter(a => !a.archived);
   const archived = listed.filter(a => a.archived);
   const lastMonth = ledger.months[ledger.months.length - 1];
@@ -179,7 +200,14 @@ export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; o
       <article key={a.id} className={`cpt-card${on ? ' is-on' : ''}`} style={a.archived ? { ...toneVars(a.hue), opacity: 0.6, filter: 'grayscale(1)' } : toneVars(a.hue)}>
         <div className="cpt-card-head">
           <span className="dot is-10" style={{ background: tone(a.hue).base }} />
-          <button className="cpt-open" aria-pressed={on} onClick={() => { setSelected(on ? null : a.id); setPanelTab('moves'); }}>{envelopeLabel(a)}</button>
+          {env && editing === `ne:${env.id}` ? (
+            // A new envelope is named here; later, from the Enveloppes screen.
+            <EditableText id={`ne:${env.id}`} value={env.name} onCommit={name => update(d => void renameEnvelope(d, env.id, name))} className="ellipsis cpt-name" inputClassName="cell-input is-text">
+              {env.name}
+            </EditableText>
+          ) : (
+            <button className="cpt-open" aria-pressed={on} onClick={() => { setSelected(on ? null : a.id); setPanelTab('moves'); }}>{envelopeLabel(a)}</button>
+          )}
           {a.archived && <span className="cpt-tag">Clôturé</span>}
           <span className="cpt-tag">{tagOf(a, g)}</span>
           <button className={`cpt-fav${a.favorite ? ' is-on' : ''}`} aria-pressed={!!a.favorite} aria-label={a.favorite ? `Retirer ${a.name} des favoris` : `Ajouter ${a.name} aux favoris`} title={a.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'} onClick={() => update(d => void setBankAccountFavorite(d, a.id, !a.favorite))}>{a.favorite ? '★' : '☆'}</button>
@@ -267,7 +295,9 @@ export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; o
       )}
       {GROUPS.map(g => {
         const list = byGroup(g.id);
-        if (list.length === 0) return null;
+        // The envelopes group stays, even empty, to hold the creation button (spec 0070, RG24).
+        const canAdd = g.id === 'env' && !locked;
+        if (list.length === 0 && !canAdd) return null;
         return (
           <section key={g.id} className="cpt-group">
             <div className="cpt-group-head">
@@ -275,6 +305,7 @@ export function AccountsScreen({ month, onOpenOperations }: { month: MonthKey; o
                 <h2 className="cpt-group-title">{g.title}</h2>
                 <span className="muted">{g.sub}</span>
               </div>
+              {canAdd && <AddEnvelopeButton />}
               <div className="num">
                 <div className="cpt-group-total-label">Total</div>
                 <div className="cpt-group-total">{money(totalOf(list))}</div>

@@ -124,7 +124,7 @@ export function modelRows(d: BudgetData, newId: () => string): SimulationRow[] {
   const lines = d.template.lines.filter(l => isLineInBudget(d, { ...l, actual: null }));
   return [
     ...lines.map((l): SimulationRow => ({ id: newId(), block: l.block, name: l.name, amount: rawNumber(l.budget) })),
-    ...d.envelopes.map((e): SimulationRow => ({ id: newId(), block: 'env', name: e.name, amount: rawNumber(d.template.envAlloc[e.id] ?? 0) })),
+    ...d.envelopes.filter(e => !e.archive).map((e): SimulationRow => ({ id: newId(), block: 'env', name: e.name, amount: rawNumber(d.template.envAlloc[e.id] ?? 0) })),
   ];
 }
 

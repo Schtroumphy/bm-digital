@@ -1,3 +1,4 @@
+import { isEmptiedArchivedAccount } from './envelopeCash';
 import { CASH_ACCOUNT_ID, isAccountInBudget, kindOf } from './bank';
 import { flowOf, realMovements } from './bankMovements';
 import { balanceDateBounds, realBalanceOn, realMonthBalance, statementGap, type MonthBalance } from './checkoff';
@@ -57,6 +58,8 @@ function rowOf(d: BudgetData, m: MonthKey, a: BankAccount, today: string): Relev
   const date = statement?.on ?? defaultStatementDate(d, m, today);
   const gap = statementGap(real, statement, movements);
   const noMovement = real.start === 0 && movements.length === 0;
+  // The emptied account of an archived envelope is no longer listed, unless a statement entered for it shows a gap to look at (spec 0070, RG10).
+  if (!(statement && gap !== 0) && isEmptiedArchivedAccount(d, a.id, m, real.end)) return null;
   let status: ReleveStatus;
   if (noMovement) status = 'no-movement';
   else if (!statement) status = 'to-enter';

@@ -372,6 +372,7 @@ export type Database = {
       envelopes: {
         Row: {
           account_id: string | null
+          archive: Json | null
           cash: number
           emoji: string | null
           hue: number
@@ -383,6 +384,7 @@ export type Database = {
         }
         Insert: {
           account_id?: string | null
+          archive?: Json | null
           cash?: number
           emoji?: string | null
           hue: number
@@ -394,6 +396,7 @@ export type Database = {
         }
         Update: {
           account_id?: string | null
+          archive?: Json | null
           cash?: number
           emoji?: string | null
           hue?: number

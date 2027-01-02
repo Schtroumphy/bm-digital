@@ -6,6 +6,7 @@ import { expenseLineBlocker, expenseLine, revenueLine, expenseLineAccountId } fr
 import { cashPartAbove } from '../domain/cash';
 import { exceedsEnvelopeCash } from '../domain/envelopeCash';
 import { isMonthLocked } from '../domain/ledger';
+import { isEnvelopeActive } from '../domain/envelopeArchive';
 import { isCategorizableType } from '../domain/categories';
 import { deducedDate, validateBudgetStart } from '../domain/periods';
 import { budgetLockReason } from '../domain/movementLines';
@@ -19,7 +20,8 @@ function initMonth(d: BudgetData, m: MonthKey, lines: Line[], alloc: Record<stri
     initialized: true,
     // The actual of a line is the sum of its entries (spec 0019, RG19, RG20): copied from nothing, recomputed below from the entries already recorded.
     lines: lines.map(l => ({ ...l, actual: null })),
-    alloc: { ...alloc },
+    // An archived envelope gets nothing from its archive month on (spec 0070, RG11), whatever the source of the copy.
+    alloc: Object.fromEntries(Object.entries(alloc).filter(([id]) => isEnvelopeActive(d, id, m))),
     transfersDone: d.months[m]?.transfersDone ?? {},
     // The balances typed by hand stay; so do the old pointages, inert data nothing reads any more (spec 0043, RG16, RG17).
     ...(d.months[m]?.accountBalances ? { accountBalances: d.months[m].accountBalances } : {}),
@@ -46,7 +48,8 @@ export function duplicatePrevious(d: BudgetData, m: MonthKey): boolean {
 export function saveAsTemplate(d: BudgetData, m: MonthKey) {
   const md = d.months[m];
   if (!md?.initialized) return;
-  d.template = { lines: md.lines.map(({ actual: _actual, ...l }) => l), envAlloc: { ...md.alloc } };
+  // An archived envelope stays out of the model (spec 0070, RG11).
+  d.template = { lines: md.lines.map(({ actual: _actual, ...l }) => l), envAlloc: Object.fromEntries(Object.entries(md.alloc).filter(([id]) => !d.envelopes.find(e => e.id === id)?.archive)) };
 }
 
 /**
@@ -60,11 +63,12 @@ export function saveAsTemplate(d: BudgetData, m: MonthKey) {
 export function setEnvelopeAllocation(d: BudgetData, m: MonthKey, envelopeId: string, amount: number): boolean {
   const md = d.months[m];
   if (!md?.initialized || isMonthLocked(d, m)) return false;
-  if (!d.envelopes.some(e => e.id === envelopeId)) return false;
+  const envelope = d.envelopes.find(e => e.id === envelopeId);
+  if (!envelope || !isEnvelopeActive(d, envelopeId, m)) return false;
   if (!(amount >= 0) || cashPartAbove(d, m, envelopeId, amount) !== null) return false;
   const next = round2(amount);
   md.alloc[envelopeId] = next;
-  d.template.envAlloc[envelopeId] = next;
+  if (!envelope.archive) d.template.envAlloc[envelopeId] = next;
   return true;
 }
 
@@ -290,6 +294,8 @@ export function addTransaction(d: BudgetData, input: Transaction, keepAssignment
   // A category goes only on an expense of a categorisable type, and must exist (spec 0046, RG6, RG7).
   if (input.categoryId !== undefined && (!isCategorizableType(input.type) || !(d.categories ?? []).some(c => c.id === input.categoryId))) return false;
   if (input.offBudget !== undefined && (!isAssignableType(input.type) || input.assignedAccountId !== undefined)) return false;
+  // No expense nor entry on an archived envelope from its archive month on (spec 0070, RG10).
+  if ((input.type === 'env' || input.type === 'envin') && !isEnvelopeActive(d, input.target, input.month)) return false;
   if (input.type === 'fix' || input.type === 'rev') return addLineExpense(d, input, keepAssignment);
   if (input.type === 'envin') return addEnvelopeInflow(d, input);
   if (input.type === 'accin') return addAccountInflow(d, input);

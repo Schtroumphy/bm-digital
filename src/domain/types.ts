@@ -113,6 +113,21 @@ export interface Envelope {
   accountId: string;
   /** Emoji chosen for the envelope (spec 0056); absent = none. Purely visual: it changes no name, balance or figure. */
   emoji?: string;
+  /** Envelope archived from a month on (spec 0070). Absent = not archived. The account itself is not archived: its past months stay. */
+  archive?: EnvelopeArchive;
+}
+
+export interface EnvelopeArchive {
+  /** First month the envelope is gone from the lists, the model, the allocations and the screens of the month. */
+  from: MonthKey;
+  /** What archiving took out of the model and of the months, given back when unarchiving (RG8). */
+  removed: RemovedAllocations;
+}
+
+export interface RemovedAllocations {
+  /** Allocation of the budget model. */
+  template?: number;
+  months: Record<MonthKey, { alloc?: number; cashPart?: number }>;
 }
 
 /** Imported month for an envelope, before the app managed it. */

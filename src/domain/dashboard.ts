@@ -1,3 +1,4 @@
+import { activeEnvelopes } from './envelopeArchive';
 import { blockTotals, budgetLines, envelopeAlerts, lineRemaining, monthSummary, variableRemaining, type MonthSummary } from './budget';
 import { savingsAlerts } from './savingsPlan';
 import { assignedOperations, assignedTotals, monthAssignedSummary, type AssignedSummary } from './assignedOperations';
@@ -343,7 +344,7 @@ export function dashboardView(d: BudgetData, ledger: Ledger, month: MonthKey, to
     })),
   };
 
-  const balances = d.envelopes.map(e => {
+  const balances = activeEnvelopes(d, month).map(e => {
     const c = envelopeConsumption(d, ledger, e.id, month);
     // The real balance of the envelope's account + its cash (like the Comptes screen); before the account exists, the budgetary balance.
     const real = envelopeAccountTotal(d, ledger, e.id, month);

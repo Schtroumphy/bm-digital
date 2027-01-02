@@ -1,5 +1,6 @@
 import { accountIdOf, isAccountTransfer, isSavingsBlock, lineDisplayName, mainAccount, resolveBoxAccountId } from './bank';
 import { sameTarget } from './movementTargets';
+import { activeEnvelopes, isEmptyingSource } from './envelopeArchive';
 import type { BudgetData, Line, MonthKey, MovementTarget } from './types';
 
 export { isItemTransferred, sameTarget, transfersTargeting } from './movementTargets';
@@ -27,7 +28,7 @@ export function transferItems(d: BudgetData, m: MonthKey): TransferItem[] {
   const lines = md?.initialized ? md.lines : [];
   const main = mainAccount(d).id;
   const out: TransferItem[] = [];
-  for (const e of d.envelopes) {
+  for (const e of activeEnvelopes(d, m)) {
     out.push({ target: { kind: 'env', id: e.id }, label: `Allocation ${e.name} (enveloppe)`, fromAccountId: main, toAccountId: e.accountId });
   }
   for (const l of lines) {
@@ -45,6 +46,8 @@ export function transferItems(d: BudgetData, m: MonthKey): TransferItem[] {
  * between accounts is never proposed: an import never attaches to one by itself, the user chooses (spec 0050, RG51).
  */
 export function defaultTransferTarget(d: BudgetData, m: MonthKey, toAccountId: string, fromAccountId?: string): MovementTarget | null {
+  // Emptying an archived envelope stands for no budget item by default (spec 0070): it is not the allocation of the destination.
+  if (fromAccountId && isEmptyingSource(d, fromAccountId, m)) return null;
   const lines = d.months[m]?.lines ?? [];
   const items = transferItems(d, m).filter(i => i.toAccountId === toAccountId && !(i.target.kind === 'line' && lines.some(l => l.key === (i.target as { key: string }).key && isAccountTransfer(d, l))));
   return (items.find(i => i.fromAccountId === fromAccountId) ?? items[0])?.target ?? null;
@@ -79,6 +82,7 @@ export function editedTargets(d: BudgetData, m: MonthKey, toAccountId: string, l
 
 /** The item the creation form proposes (RG51, unchanged): the one whose payer is the source of the transfer, else the first one that aims at the destination. */
 export const creationDefaultItem = (d: BudgetData, m: MonthKey, fromAccountId: string, toAccountId: string): MovementTarget | undefined => {
+  if (isEmptyingSource(d, fromAccountId, m)) return undefined;
   const items = attachableItems(d, m, toAccountId);
   return (items.find(i => i.fromAccountId === fromAccountId) ?? items[0])?.target;
 };

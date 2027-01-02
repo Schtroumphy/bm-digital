@@ -1,3 +1,4 @@
+import { archiveDeleteRefusal } from './envelopeArchive';
 import { freeEnvelopeAccountId, newEnvelopeAccount } from '../domain/bank';
 import { compareMonths, currentMonthKey, round2 } from '../domain/format';
 import { lowestCashBalance } from '../domain/envelopeHistory';
@@ -92,7 +93,7 @@ export function setEnvelopeOpeningBalance(d: BudgetData, id: string, amount: num
   return 'ok';
 }
 
-export type DeleteEnvelopeResult = 'ok' | 'unknown' | 'not_empty';
+export type DeleteEnvelopeResult = 'ok' | 'unknown' | 'not_empty' | 'archived' | 'receiver';
 
 /**
  * Balance of the envelope's account at the end of the last month of the application, or 0 when it has none. Money moved to
@@ -114,6 +115,9 @@ export function envelopeBalance(d: BudgetData, id: string): number {
 export function deleteEnvelope(d: BudgetData, id: string, today = currentMonthKey()): DeleteEnvelopeResult {
   const e = d.envelopes.find(x => x.id === id);
   if (!e) return 'unknown';
+  // Its past, or the money it received from an archived envelope, must stay readable (spec 0070, RG23).
+  const refusal = archiveDeleteRefusal(d, id);
+  if (refusal) return refusal;
   if (round2(envelopeBalance(d, id)) !== 0) return 'not_empty';
   const account = d.accounts.find(a => a.id === e.accountId);
   if (account) account.archived = true;

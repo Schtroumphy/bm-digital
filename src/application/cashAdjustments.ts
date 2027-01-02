@@ -1,3 +1,4 @@
+import { isEnvelopeActive } from '../domain/envelopeArchive';
 import { isoDate } from '../domain/checkoff';
 import { compareMonths, round2 } from '../domain/format';
 import { cashBalanceAt, lowestCashBalance } from '../domain/envelopeHistory';
@@ -16,6 +17,8 @@ export type CashAdjustmentRefusal =
   | 'unknown'
   /** The wanted balance is not a number ≥ 0 (RG30). */
   | 'invalid'
+  /** The envelope is archived on that day (spec 0070, RG10). */
+  | 'archived'
   /** The month of the day is locked or closed (RG33). */
   | 'locked'
   /** The day is before the opening month of the envelope's account (RG33). */
@@ -38,6 +41,7 @@ export function cashAdjustmentRefusal(d: BudgetData, envelopeId: string, target:
   if (!e || !account) return 'unknown';
   if (!Number.isFinite(target) || target < 0) return 'invalid';
   const month = monthOfDay(d, today);
+  if (!isEnvelopeActive(d, envelopeId, month)) return 'archived';
   if (isMonthLocked(d, month)) return 'locked';
   if (compareMonths(month, account.openingMonth) < 0) return 'before_opening';
   const amount = round2(round2(target) - cashBalanceAt(d, envelopeId, today));

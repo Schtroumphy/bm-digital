@@ -1,3 +1,4 @@
+import { activeEnvelopes } from '../../domain/envelopeArchive';
 import { useEffect, useRef, useState } from 'react';
 import { AccountDot, AccountPicker } from '../components/AccountPicker';
 import { LinkedAccountPicker } from '../components/LinkedAccountPicker';
@@ -843,12 +844,14 @@ function EnvelopesCompact({ month, locked, onOpenOperations }: { month: MonthKey
   useEffect(() => setWarned(false), [month]);
   // The allocation warning compares with the money really available (spec 0005, RG24).
   const available = monthSummary(data, ledger, month).availableReal ?? 0;
-  const canEdit = !locked && data.envelopes.length > 0;
+  // From its archive month an archived envelope leaves the screens of the month (spec 0070, RG10).
+  const envelopes = activeEnvelopes(data, month);
+  const canEdit = !locked && envelopes.length > 0;
   const { year, month: m0 } = parseMonth(month);
   const alerts = envelopeAlerts(data, ledger, year, m0);
   const alloc = monthAlloc(data, month);
   const vio = tone(HUE.epa);
-  const figures = data.envelopes.map(e => envelopeAllocationFigures(data, ledger, e.id, month));
+  const figures = envelopes.map(e => envelopeAllocationFigures(data, ledger, e.id, month));
   const totalVirtual = round2(figures.reduce((a, f) => a + (f?.virtualAllocation ?? 0), 0));
   const totalCash = round2(figures.reduce((a, f) => a + (f?.cashAllocation ?? 0), 0));
   const alertText = alerts
@@ -875,9 +878,9 @@ function EnvelopesCompact({ month, locked, onOpenOperations }: { month: MonthKey
       </div>
       {alerts.length > 0 && <div className="alert-box">{alertText}</div>}
       {warned && available < 0 && <div className="alert-box">Dépasse le disponible de {money(-available)}</div>}
-      {data.envelopes.length === 0 && <div className="env-empty">Aucune enveloppe. Créez-en une pour y allouer des sous.</div>}
+      {envelopes.length === 0 && <div className="env-empty">Aucune enveloppe. Créez-en une pour y allouer des sous.</div>}
       <div className="env-compact">
-        {data.envelopes.map(e => {
+        {envelopes.map(e => {
           const warn = alerts.some(a => a.envelopeId === e.id);
           return (
             <div
@@ -968,7 +971,7 @@ function EnvelopesCompact({ month, locked, onOpenOperations }: { month: MonthKey
             </div>
           );
         })}
-        <div className={`env-total${data.envelopes.length % 2 === 0 ? ' is-row' : ''}`}>
+        <div className={`env-total${envelopes.length % 2 === 0 ? ' is-row' : ''}`}>
           <div className="env-tile-mode">
             <span className="env-tile-mode-label"><span aria-hidden>💳</span>Total virtuel</span>
             <span className="env-tile-solde">{money(totalVirtual)}</span>

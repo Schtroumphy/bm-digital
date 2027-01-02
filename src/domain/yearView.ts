@@ -1,3 +1,4 @@
+import { isEnvelopeActive } from './envelopeArchive';
 import { budgetLines, estimatedBalance, estimatedBalanceTotal } from './budget';
 import { isSavingsBlock, mainAccount } from './bank';
 import { envelopeAccountTotal } from './envelopeCash';
@@ -305,7 +306,8 @@ function envelopeSections(d: BudgetData, ledger: Ledger, keys: MonthKey[], fille
   // The same entries as the recap and the click of a cell (`yearCellEntries`): the `env` expenses, money coming back to the envelope not deducted.
   const spentBy = (keep: (envelopeId: string) => boolean): YearValues =>
     keys.map(k => (filled.has(k) ? sum(d.transactions.filter(t => t.month === k && t.type === 'env' && keep(t.target)).map(t => t.amount)) : null));
-  const lines: YearLine[] = d.envelopes.map(e => ({
+  // An envelope archived before every month shown has no line (spec 0070, RG10); its past years keep it, under its own name (RG12).
+  const lines: YearLine[] = d.envelopes.filter(e => keys.some(k => isEnvelopeActive(d, e.id, k))).map(e => ({
     name: e.name,
     ...(e.emoji ? { emoji: e.emoji } : {}),
     values: keys.map(k => (filled.has(k) ? (d.months[k].alloc[e.id] ?? 0) : null)),

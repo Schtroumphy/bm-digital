@@ -16,6 +16,7 @@ export const CASH_ADJUSTMENT_MESSAGE: Record<CashAdjustmentRefusal, string> = {
   unknown: 'Enveloppe introuvable.',
   invalid: 'Montant positif ou nul requis',
   locked: 'Mois clos ou verrouillé',
+  archived: 'Cette enveloppe est archivée.',
   before_opening: 'Avant le mois de départ',
   negative: 'Solde espèces négatif à une date postérieure',
 };
