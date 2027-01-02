@@ -1,3 +1,4 @@
+import { isEnvelopeActive } from '../../domain/envelopeArchive';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CASH_ID, CASH_LABEL } from '../../domain/internalTransfers';
 import { AccountDot } from '../components/AccountPicker';
@@ -884,7 +885,7 @@ function BulkPanel({ shown, preview, done, onApply }: { shown: PreviewLine[]; pr
               ))}
             </optgroup>
             <optgroup label="Enveloppes">
-              {data.envelopes.map(e => (
+              {data.envelopes.filter(e => (month ? [month] : importMonths(data)).some(m => isEnvelopeActive(data, e.id, m))).map(e => (
                 <option key={e.id} value={`env:${e.id}`}>
                   {envelopeLabel(e)}
                 </option>

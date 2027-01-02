@@ -1,3 +1,4 @@
+import { archivedEnvelopeOfAccount, isEnvelopeActive } from '../domain/envelopeArchive';
 import { accountIdOf, canAssignTo, envelopeEntryAccount, fixedTransactionAccountId, isEnvelopeAccount, offBudgetEntryAccount, savingsExpenseAccountId } from '../domain/bank';
 import { CASH_ID, ENVELOPES_ID, canLinkFaces, findCompletable, isEnvelopesPool, pairFaces, tracesOf, type Face } from '../domain/internalTransfers';
 import { compareMonths, round2 } from '../domain/format';
@@ -203,6 +204,10 @@ function ownEnvelopeTarget(d: BudgetData, sourceId: string | null): ImportTarget
 /** Whether a target is usable for a nature, in a month, for a line of the account `sourceId`. */
 export function targetIsValid(d: BudgetData, sourceId: string | null, nature: LineNature, target: ImportTarget | null, month: MonthKey): boolean {
   if (!target || sourceId === null) return false;
+  // An archived envelope takes nothing from its archive month on (spec 0070, RG10, RG21, RG22); its account only sends money (RG13).
+  if (target.kind === 'env' && !isEnvelopeActive(d, target.id, month)) return false;
+  if (nature === 'interne' && target.kind === 'account' && archivedEnvelopeOfAccount(d, target.id, month)) return false;
+  if (nature === 'recu' && archivedEnvelopeOfAccount(d, sourceId, month)) return false;
   // An entry of money goes to a revenue line of the account of the imported line, or to a new one; never on an envelope's account (spec 0015, RG8).
   if (nature === 'revenu') {
     if (target.kind !== 'line' || ownEnvelopeTarget(d, sourceId)) return false;
@@ -318,11 +323,12 @@ function proposal(d: BudgetData, sourceId: string, row: StatementRow, month: Mon
   if (row.direction === 'credit') {
     // An entry of money on an envelope's account comes from « Enveloppes (global) » (spec 0016, RG27); otherwise it is a « Revenu » by default,
     // a transfer-like label only adds a hint (spec 0015, RG17, RG18).
-    return canUseEnvelopesPool(d, 'recu', sourceId) ? { nature: 'recu', target: { kind: 'account', id: ENVELOPES_ID } } : { nature: 'revenu', target: null };
+    return canUseEnvelopesPool(d, 'recu', sourceId) && !archivedEnvelopeOfAccount(d, sourceId, month) ? { nature: 'recu', target: { kind: 'account', id: ENVELOPES_ID } } : { nature: 'revenu', target: null };
   }
   const nature = natureByKeyword(row) ?? 'depense';
   if (nature === 'retrait') return { nature, target: targetIsValid(d, sourceId, 'retrait', { kind: 'account', id: CASH_ID }, month) ? { kind: 'account', id: CASH_ID } : null };
-  return { nature, target: nature === 'depense' ? ownEnvelopeTarget(d, sourceId) : null };
+  const own = ownEnvelopeTarget(d, sourceId);
+  return { nature, target: nature === 'depense' && targetIsValid(d, sourceId, nature, own, month) ? own : null };
 }
 
 /** Account a pair goes to: the choice made in the preview, else the stored match. `undefined`: not decided; `null`: not imported. */

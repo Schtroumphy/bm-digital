@@ -1,3 +1,4 @@
+import { archivedEnvelopeOfAccount } from '../domain/envelopeArchive';
 import { applyAnnotation, isAnnotationTooLong, normalizeAnnotation } from '../domain/annotation';
 import { round2 } from '../domain/format';
 import { daysInMonth } from '../domain/checkoff';
@@ -69,6 +70,8 @@ export function addTransfer(d: BudgetData, input: NewTransfer): boolean {
   if (input.bankDate !== undefined ? !isRealDate(input.bankDate) || Number(input.bankDate.slice(8, 10)) !== input.day : !Number.isInteger(input.day) || input.day < 1 || input.day > daysInMonth(input.month)) return false;
   const withdrawal = input.toAccountId === CASH_ID;
   if (withdrawal ? !active(input.fromAccountId) || targetsOf(input).length > 0 || isEnvelopeAccount(d.accounts.find(a => a.id === input.fromAccountId)) : input.fromAccountId === input.toAccountId || !active(input.fromAccountId) || !active(input.toAccountId)) return false;
+  // The account of an archived envelope only sends money, it no longer receives any (spec 0070, RG10, RG13).
+  if (archivedEnvelopeOfAccount(d, input.toAccountId, input.month)) return false;
   const targets = targetsOf(input);
   if (!isValidTransferTargets(d, input.month, input.toAccountId, targets)) return false;
   const lines = varLineKeys(d, input.month, input.toAccountId, targets);
@@ -115,6 +118,8 @@ export function updateAccountMovement(d: BudgetData, id: string, patch: { label:
     if (isEnvelopesPool(mv.fromAccountId) || isEnvelopesPool(mv.toAccountId) || isEnvelopesPool(from) || isEnvelopesPool(to)) return false;
     if (to === CASH_ID ? !active(from) || isEnvelopeAccount(d.accounts.find(a => a.id === from)) : from === to || !active(from) || !active(to)) return false;
   }
+  // Only a new destination is refused: a transfer already there can still be corrected (spec 0070).
+  if (to !== mv.toAccountId && archivedEnvelopeOfAccount(d, to, mv.month)) return false;
   const before = targetsOf(mv);
   if (patch.targets !== undefined && !isValidTransferTargets(d, mv.month, to, patch.targets)) return false;
   const asked = patch.targets ?? before;

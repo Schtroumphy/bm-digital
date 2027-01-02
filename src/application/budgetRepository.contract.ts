@@ -288,6 +288,18 @@ export function describeBudgetRepositoryContract(name: string, makeStorage: () =
       expect((await open().load())!.planned).toEqual(data.planned);
     });
 
+    it('spec 0070 : le mois d’archive d’une enveloppe et les montants à rétablir sont retrouvés, puis retirés (CA17)', async () => {
+      const repo = open();
+      const data = completeData();
+      const envelope = data.envelopes[0];
+      envelope.archive = { from: '2027-01', removed: { template: 50, months: { '2027-01': { alloc: 50, cashPart: 10 } } } };
+      await repo.save(data);
+      expect((await open().load())!.envelopes).toEqual(data.envelopes);
+      delete envelope.archive;
+      await repo.save(data);
+      expect((await open().load())!.envelopes).toEqual(data.envelopes);
+    });
+
     it('spec 0062 : l’emoji d’un compte est conservé, puis retiré (CA13)', async () => {
       const repo = open();
       const data = completeData();

@@ -37,9 +37,11 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
   // One hook for the whole screen: the zone of each row keeps it inside its block and section.
   const reorderer = useRowReorder((key, toIndex) => update(d => void moveTemplateLine(d, key, toIndex)));
   const t = data.template;
-  const allocTotal = data.envelopes.reduce((s, e) => s + (t.envAlloc[e.id] ?? 0), 0);
+  // An archived envelope is out of the model (spec 0070, RG11).
+  const envelopes = data.envelopes.filter(e => !e.archive);
+  const allocTotal = envelopes.reduce((s, e) => s + (t.envAlloc[e.id] ?? 0), 0);
   const sum = templateSummary(data);
-  const empty = t.lines.length === 0 && data.envelopes.length === 0;
+  const empty = t.lines.length === 0 && envelopes.length === 0;
   const months = ledger.months.filter(m => !isMonthLocked(data, m));
   const chosen = months.includes(target) ? target : (months[0] ?? '');
   const canSave = !!data.months[month]?.initialized && !isMonthLocked(data, month);
@@ -190,7 +192,7 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
             <div style={{ flex: 1 }} />
             <div className="block-strip">{money(allocTotal)}</div>
           </div>
-          {data.envelopes.map(e => (
+          {envelopes.map(e => (
             <div key={e.id} inert={reorder} className="line-grid line-row is-tpl is-tpl-env">
               <div className="line-name">
                 <span className="dot is-10" style={{ background: tone(e.hue).base, marginRight: 6 }} />
@@ -201,7 +203,7 @@ export function TemplateScreen({ month }: { month: MonthKey }) {
               </EditableAmount>
             </div>
           ))}
-          {data.envelopes.length === 0 && <div className="block-section">Aucune enveloppe</div>}
+          {envelopes.length === 0 && <div className="block-section">Aucune enveloppe</div>}
         </div>
       </div>
       {reorder && reorderer.live}

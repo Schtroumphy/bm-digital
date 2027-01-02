@@ -1,5 +1,5 @@
 import type {
-  AccountBalanceEntry, AccountMovement, Adjustment, CashAdjustment, ImportAccountLink, ImportNature, ImportRule, ImportTarget, BankAccount, BlockKey, Category, CategoryBudget, BudgetData, SimBlockKey, Simulation, Envelope, EnvHistory, ExecMode, Line, LineCheck,
+  AccountBalanceEntry, AccountMovement, Adjustment, CashAdjustment, ImportAccountLink, ImportNature, ImportRule, ImportTarget, BankAccount, BlockKey, Category, CategoryBudget, BudgetData, SimBlockKey, Simulation, Envelope, EnvelopeArchive, EnvHistory, ExecMode, Line, LineCheck,
   MonthData, MovementTarget, Goal, GoalKind, GoalScope, PayMode, PlannedItem, TemplateLine, Transaction, Transfer, TxType, YearClose, YearExtra, AccountKind,
 } from '../domain/types';
 import { emptyRows, type ReadRows, type SelectRow, type TableRows } from './supabaseSchema';
@@ -104,6 +104,7 @@ export function toRows(d: BudgetData): TableRows {
       cash: e.openingCash, // the column keeps its name; since spec 0026 it holds the opening cash balance
       account_id: e.accountId,
       emoji: e.emoji ?? null,
+      archive: (e.archive as unknown as TableRows['envelopes'][number]['archive']) ?? null,
       template_alloc: orNull(d.template.envAlloc[e.id]),
       position,
     }),
@@ -291,7 +292,7 @@ export function fromRows(rows: ReadRows): BudgetData | null {
   const envAlloc: Record<string, number> = {};
   const envelopes: Envelope[] = byPosition(rows.envelopes).map(e => {
     if (e.template_alloc !== null) envAlloc[e.id] = e.template_alloc;
-    return { id: e.id, name: e.name, hue: e.hue, openingCash: e.cash, accountId: e.account_id ?? '', ...(e.emoji ? { emoji: e.emoji } : {}) };
+    return { id: e.id, name: e.name, hue: e.hue, openingCash: e.cash, accountId: e.account_id ?? '', ...(e.emoji ? { emoji: e.emoji } : {}), ...(e.archive ? { archive: e.archive as unknown as EnvelopeArchive } : {}) };
   });
 
   const lineOf = (r: SelectRow<'budget_lines'>): Line =>

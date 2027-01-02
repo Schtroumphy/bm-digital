@@ -1,5 +1,6 @@
 import { cashHistory } from './envelopeHistory';
 import { envelopeAccountAt } from './bank';
+import { archivedEnvelopeOfAccount, provisionSent } from './envelopeArchive';
 import { addMonths, round2 } from './format';
 import { envelopeEntries, type Ledger } from './ledger';
 import type { BudgetData, MonthKey } from './types';
@@ -44,7 +45,8 @@ export function envelopeConsumption(d: BudgetData, ledger: Ledger, envelopeId: s
   // Before that, only the budget figures exist: carried balance + allocation.
   const bank = e && envelopeAccountAt(d, e, m) ? ledger.bankMonth(e.accountId, m) : null;
   // The money that came back to the envelope is already in `bank.in` and in the net `spent`: counted once, in `spent` (spec 0036, RG6).
-  const virtualStart = bank ? bank.start + bank.in - envelopeEntries(d, m, envelopeId) : em.start + em.alloc;
+  // Money sent away from an archived envelope is no longer held (spec 0070, RG14); money received is already in `bank.in`.
+  const virtualStart = bank ? bank.start + bank.in - envelopeEntries(d, m, envelopeId) - provisionSent(d, envelopeId, m) : em.start + em.alloc;
   const start = round2(virtualStart + envelopeCash(d, envelopeId, addMonths(m, -1)) + (d.months[m]?.cashPart?.[envelopeId] ?? 0));
   const spent = em.spent;
   return { start, spent, remaining: round2(start - spent), consumed: start > 0 ? Math.max(0, Math.min(100, (spent / start) * 100)) : spent > 0 ? 100 : 0 };
@@ -60,6 +62,16 @@ export function envelopeAccountTotal(d: BudgetData, ledger: Ledger, envelopeId: 
   if (virtual === undefined) return null;
   const cash = envelopeCash(d, envelopeId, m);
   return { virtual, cash, total: envelopeTotal(virtual, cash) };
+}
+
+/**
+ * The account of an archived envelope that has nothing left at the END of month `m`: no money on the account (`balance`) and no cash, whatever
+ * it held at the start of the month or moved during it (spec 0070, RG10). The Soldes and Relevé screens no longer list it.
+ */
+export function isEmptiedArchivedAccount(d: BudgetData, accountId: string, m: MonthKey, balance: number): boolean {
+  const e = archivedEnvelopeOfAccount(d, accountId, m);
+  // Rounded to the cent: a floating remainder such as 0.0000001 is nothing.
+  return !!e && round2(balance) === 0 && round2(envelopeCash(d, e.id, m)) === 0;
 }
 
 /**

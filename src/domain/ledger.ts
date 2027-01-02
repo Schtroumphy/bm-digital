@@ -1,6 +1,7 @@
 import { balanceRangeEnd, isMonthInBalanceRange } from './balanceRange';
 import { flowOf, realMovements } from './bankMovements';
 import { envelopeAccountAt, isTransactionInBudget, lineDisplayName } from './bank';
+import { isEnvelopeActive, provisionChange } from './envelopeArchive';
 import { addMonths, compareMonths, currentMonthKey, monthKey, parseMonth, round2 } from './format';
 import type { BudgetData, Line, MonthKey, Transaction } from './types';
 
@@ -81,10 +82,10 @@ export function accounts(d: BudgetData): Account[] {
   return [...seen.values()];
 }
 
-const sumTx = (d: BudgetData, m: MonthKey, type: string, target: string, keep = (_t: Transaction) => true) =>
+export const sumTx = (d: BudgetData, m: MonthKey, type: string, target: string, keep = (_t: Transaction) => true) =>
   round2(d.transactions.filter(t => t.month === m && t.type === type && t.target === target && keep(t)).reduce((s, t) => s + t.amount, 0));
 
-const isCashPaid = (t: Transaction) => t.payMode === 'especes';
+export const isCashPaid = (t: Transaction) => t.payMode === 'especes';
 
 /** Money that came back to an envelope in a month (spec 0036, RG6): the entries `envin` that `keep` retains. */
 export const envelopeEntries = (d: BudgetData, m: MonthKey, envelopeId: string, keep = (_t: Transaction) => true): number => sumTx(d, m, 'envin', envelopeId, keep);
@@ -155,7 +156,7 @@ export class Ledger {
           const spent = round2(sumTx(d, m, 'env', e.id) - entries);
           // An expense paid in cash counts in `spent` but never touches the balance (the virtual one, spec 0026, RG6).
           // The cash part of the allocation leaves the virtual balance too (spec 0037, RG12).
-          const r = { start, alloc: a, spent, balance: round2(start + a - (md?.cashPart?.[e.id] ?? 0) - sumTx(d, m, 'env', e.id, t => !isCashPaid(t)) + entries) };
+          const r = { start, alloc: a, spent, balance: round2(start + a - (md?.cashPart?.[e.id] ?? 0) - sumTx(d, m, 'env', e.id, t => !isCashPaid(t)) + entries + provisionChange(d, e.id, m)) };
           this.env.set(`${m}|${e.id}`, r);
           envBal[e.id] = Math.max(0, r.balance); // an overspent envelope does not carry a debt into the next month
           continue;
@@ -225,7 +226,10 @@ export class Ledger {
   envAvailable(id: string, year: number, month: number): number | null {
     const m = monthKey(year, month);
     const known = this.envMonth(id, m);
-    if (known) return round2(known.start + known.alloc);
+    // An archived envelope pays nothing planned from its archive month on (spec 0070, RG6).
+    if (!isEnvelopeActive(this.d, id, m)) return null;
+    // The real transfers that empty an archived envelope move the money available (spec 0070, RG14, RG15).
+    if (known) return round2(known.start + known.alloc + provisionChange(this.d, id, m));
     const last = this.months[this.months.length - 1];
     if (compareMonths(m, last) < 0) return null;
     let bal = Math.max(0, this.envMonth(id, last)?.balance ?? 0);

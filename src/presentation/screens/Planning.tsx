@@ -1,3 +1,4 @@
+import { activeEnvelopes, isEnvelopeActive, plannedEnvelopeId } from '../../domain/envelopeArchive';
 import { EditableAmount, EditableText } from '../components/Editable';
 import { Icon } from '../components/Icon';
 import { HUE, tone } from '../components/tone';
@@ -22,10 +23,10 @@ export function PlanningScreen({ year }: { year: number }) {
   const savingTone = (s?: SavingsSource) => tone(s?.hue ?? HUE.epa);
   // Group headings only when there is something to tell apart: without a medium-term savings line, the menu lists the envelopes as before.
   const sourceItems = (p: PlannedItem) => [
-    ...data.envelopes.map(e => ({
+    ...activeEnvelopes(data, monthKey(p.year, p.month)).map(e => ({
       label: envelopeLabel(e),
       group: savings.length ? 'Enveloppes' : undefined,
-      active: p.envelopeId === e.id,
+      active: plannedEnvelopeId(data, p) === e.id,
       onSelect: () => update(d => setPlannedSource(d, p.id, { envelopeId: e.id })),
     })),
     ...savings.map(s => ({
@@ -49,7 +50,7 @@ export function PlanningScreen({ year }: { year: number }) {
         </div>
         <div style={{ flex: 1 }} />
         <div className="legend">
-          {data.envelopes.map(e => (
+          {data.envelopes.filter(e => isEnvelopeActive(data, e.id, monthKey(year, 0))).map(e => (
             <span key={e.id}>
               <span className="dot is-10" style={{ background: tone(e.hue).base }} />
               {envelopeLabel(e)}
@@ -90,7 +91,7 @@ export function PlanningScreen({ year }: { year: number }) {
               </div>
               <div className="plan-items">
                 {its.map(p => {
-                  const env = data.envelopes.find(e => e.id === p.envelopeId);
+                  const env = data.envelopes.find(e => e.id === plannedEnvelopeId(data, p));
                   const saving = savings.find(x => x.key === p.savingsKey);
                   const t = p.savingsKey ? savingTone(saving) : tone(env?.hue ?? 0);
                   const sourceName = p.savingsKey ? (saving ? envelopeLabel(saving) : 'Épargne supprimée') : env ? envelopeLabel(env) : 'Aucune enveloppe';
@@ -124,7 +125,7 @@ export function PlanningScreen({ year }: { year: number }) {
                 className="add-btn is-neutral"
                 onClick={() => {
                   const id = newId('p');
-                  update(d => void d.planned.push({ id, year, month: m, label: 'Nouvelle dépense', amount: 0, envelopeId: d.envelopes[0]?.id ?? '' }));
+                  update(d => void d.planned.push({ id, year, month: m, label: 'Nouvelle dépense', amount: 0, envelopeId: activeEnvelopes(d, monthKey(year, m))[0]?.id ?? '' }));
                   setEditing(`pl:${id}`);
                 }}
               >

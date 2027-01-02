@@ -1,3 +1,4 @@
+import { isEnvelopeActive } from '../domain/envelopeArchive';
 import { daysInMonth } from '../domain/checkoff';
 import { envelopeCashPart, reconcilableLines } from '../domain/cash';
 import { round2 } from '../domain/format';
@@ -17,7 +18,7 @@ export type CashPartRefusal = 'unknown' | 'locked' | 'invalid' | 'above-allocati
 /** The reason a cash part is refused for an envelope and a month, or null when it can be set. */
 export function cashPartRefusal(d: BudgetData, m: MonthKey, envelopeId: string, amount: number): CashPartRefusal | null {
   const md = d.months[m];
-  if (!md?.initialized || !d.envelopes.some(e => e.id === envelopeId)) return 'unknown';
+  if (!md?.initialized || !d.envelopes.some(e => e.id === envelopeId) || !isEnvelopeActive(d, envelopeId, m)) return 'unknown';
   if (isMonthLocked(d, m)) return 'locked';
   if (!Number.isFinite(amount) || amount < 0) return 'invalid';
   if (round2(amount) > (md.alloc[envelopeId] ?? 0)) return 'above-allocation';
@@ -46,7 +47,7 @@ export type EnvelopeSplitRefusal = 'unknown' | 'locked' | 'invalid-allocation' |
  */
 export function envelopeSplitRefusal(d: BudgetData, m: MonthKey, envelopeId: string, allocation: number | null, part: number | null): EnvelopeSplitRefusal | null {
   const md = d.months[m];
-  if (!md?.initialized || !d.envelopes.some(e => e.id === envelopeId)) return 'unknown';
+  if (!md?.initialized || !d.envelopes.some(e => e.id === envelopeId) || !isEnvelopeActive(d, envelopeId, m)) return 'unknown';
   if (isMonthLocked(d, m)) return 'locked';
   if (allocation !== null && (!Number.isFinite(allocation) || allocation < 0)) return 'invalid-allocation';
   if (part !== null && (!Number.isFinite(part) || part < 0)) return 'invalid-part';

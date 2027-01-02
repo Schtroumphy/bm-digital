@@ -81,7 +81,8 @@ export function deleteTemplateLine(d: BudgetData, key: string): boolean {
 
 /** Default monthly allocation of an envelope in the model. Returns false for an unknown envelope or a negative amount. */
 export function setTemplateAllocation(d: BudgetData, envelopeId: string, amount: number): boolean {
-  if (!d.envelopes.some(e => e.id === envelopeId) || !(amount >= 0)) return false;
+  const envelope = d.envelopes.find(e => e.id === envelopeId);
+  if (!envelope || envelope.archive || !(amount >= 0)) return false;
   d.template.envAlloc[envelopeId] = round2(amount);
   return true;
 }

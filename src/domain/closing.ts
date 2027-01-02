@@ -2,7 +2,7 @@ import { CASH_ACCOUNT_ID, kindOf } from './bank';
 import { isLineLinked, savingsLines } from './accountKind';
 import { monthKey, round2 } from './format';
 import { closeKey, Ledger } from './ledger';
-import type { AccountKind, BankAccount, BudgetData } from './types';
+import type { AccountKind, BankAccount, BudgetData, MonthKey } from './types';
 
 /*
  * Rows of the year closing (spec 0010). Each amount appears in one group only:
@@ -25,6 +25,8 @@ export interface ClosingRow {
   account?: BankAccount;
   /** A savings/investment line that is tied to no account (RG11, Q7). */
   unlinked?: boolean;
+  /** The row is the account of an archived envelope: its archive month (spec 0070, RG20). */
+  archivedFrom?: MonthKey;
 }
 
 export interface ClosingGroup {
@@ -52,7 +54,7 @@ export const CLOSING_TITLES: Record<ClosingGroupId, string> = {
 };
 const ORDER: ClosingGroupId[] = ['courant', 'epargne', 'enveloppe', 'invest'];
 
-type RawRow = Pick<ClosingRow, 'id' | 'name' | 'calc' | 'account' | 'unlinked'>;
+type RawRow = Pick<ClosingRow, 'id' | 'name' | 'calc' | 'account' | 'unlinked' | 'archivedFrom'>;
 
 /** Groups of the closing of `year`, empty groups left out (RG9 to RG14). */
 export function closingView(d: BudgetData, ledger: Ledger, year: number): ClosingView {
@@ -65,7 +67,10 @@ export function closingView(d: BudgetData, ledger: Ledger, year: number): Closin
     if (a.id === CASH_ACCOUNT_ID) continue; // reserved and hidden: it holds no money (spec 0037, RG21)
     const r = ledger.bankMonth(a.id, dec);
     if (!r || (a.archived && r.balance === 0)) continue;
-    raw[kindOf(a)].push({ id: closeKey('bank', a.id), name: a.name, calc: r.balance, account: a });
+    const envelope = d.envelopes.find(e => e.accountId === a.id);
+    // Archived envelopes stay listed, even at 0 (spec 0070, RG20).
+    const archivedFrom = envelope?.archive?.from;
+    raw[kindOf(a)].push({ id: closeKey('bank', a.id), name: a.name, calc: r.balance, account: a, ...(archivedFrom ? { archivedFrom } : {}) });
   }
   // Savings/investment lines: a linked one is represented by its account (RG10); the others keep their own row (RG11).
   for (const l of savingsLines(d)) {

@@ -1,3 +1,4 @@
+import { activeEnvelopes, archivedEnvelopeOfAccount } from '../../domain/envelopeArchive';
 import { categoryOptions } from '../components/CategorySelect';
 import { AccountDot } from '../components/AccountPicker';
 import { OFF_BUDGET_CHOICE } from '../components/AssignPicker';
@@ -81,12 +82,14 @@ export function ImportRow({ line: l, months, onChange: onChangeRaw, imported = f
         .filter(([, group]) => group.length > 0);
   // Revenue lines of the month on the account of the imported entry (spec 0015, RG8); none for an envelope's account.
   const revenueLines = fromEnvelope || !l.accountId ? [] : (data.months[l.month]?.lines ?? []).filter(x => x.block === 'rev' && expenseLineAccountId(data, x) === l.accountId);
-  const entryEnvelopes = data.envelopes.filter(e => envelopeEntryAccount(data, e.id));
+  // The list follows the month of the line: an archived envelope leaves it from its archive month (spec 0070, RG21).
+  const entryEnvelopes = activeEnvelopes(data, l.month).filter(e => envelopeEntryAccount(data, e.id));
   const entryAccounts = offBudgetEntryAccounts(data);
   // Savings lines of the month tied to the savings account of the imported line: an expense funded by savings (spec 0035, RG1); none for another kind of account.
   const savingsLines = l.accountId ? savingsExpenseLines(data, l.month, l.accountId) : [];
-  const envelopes = fromEnvelope ? data.envelopes.filter(e => e.accountId === l.accountId) : data.envelopes;
-  const destinations = destinationAccounts(data, l.nature, l.accountId);
+  const envelopes = activeEnvelopes(data, l.month).filter(e => !fromEnvelope || e.accountId === l.accountId);
+  // A received transfer names its SOURCE here, which may be archived; otherwise an archived envelope receives nothing (spec 0070, RG13).
+  const destinations = destinationAccounts(data, l.nature, l.accountId).filter(a => l.nature === 'recu' || !archivedEnvelopeOfAccount(data, a.id, l.month));
   const boxAccount = l.target?.kind === 'var' ? fixedTransactionAccountId(data, { type: 'var', month: l.month, target: l.target.key }) : undefined;
   // A withdrawal or internal transfer can stand for a budget item of its destination account; the default is proposed (spec 0019, RG15, CA23).
   // « Affecter à » (spec 0028, RG17): a variable or fixed expense, or a revenue, can be assigned to a savings account; not an envelope expense nor a transfer.

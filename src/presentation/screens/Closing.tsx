@@ -1,10 +1,12 @@
+import { closeYear, reopenYear } from '../../application/yearClosing';
+import { archiveBlockers } from '../../domain/archiveClosing';
 import { EditableAmount } from '../components/Editable';
 import { Icon, type IconName } from '../components/Icon';
 import { YearExtrasSection } from '../components/YearExtrasSection';
 import { MUTED, tone, toneVars } from '../components/tone';
 import { AccountDot } from '../components/AccountPicker';
 import { closingView, type ClosingGroupId } from '../../domain/closing';
-import { money, monthKey, round2 } from '../../domain/format';
+import { money, monthKey, monthLabel, round2 } from '../../domain/format';
 import { yearExtrasView } from '../../domain/yearExtras';
 import { useStore } from '../state/store';
 
@@ -34,6 +36,8 @@ export function ClosingScreen({ year }: { year: number }) {
   const { groups: view, total, nAdj } = closingView(data, ledger, year);
   // Additions outside the budget: shown apart, the figures above never include them (spec 0065, RG9).
   const extras = yearExtrasView(data, year, total);
+  // Money left on an archived envelope keeps the year open (spec 0070, RG17).
+  const blockers = close.closed ? [] : archiveBlockers(data, ledger, year);
   const setOverride = (id: string, v: number, calc: number) =>
     update(d => {
       const c = (d.closes[year] ??= { closed: false, overrides: {} });
@@ -67,6 +71,7 @@ export function ClosingScreen({ year }: { year: number }) {
                 <div style={{ fontWeight: 500, display: 'flex', alignItems: 'center', gap: 8 }}>
                   {r.account && <AccountDot account={r.account} />}
                   {r.name}
+                  {r.archivedFrom && <span className="state-chip is-gray" title={`Archivée à partir de ${monthLabel(r.archivedFrom).toLowerCase()}`}>Archivée</span>}
                   {r.unlinked && <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>non lié</span>}
                 </div>
                 <div className="num pad8 muted">{money(r.calc)}</div>
@@ -141,14 +146,21 @@ export function ClosingScreen({ year }: { year: number }) {
             Année {year} clôturée. Les soldes sont la base de {next}.
           </div>
         )}
+        {blockers.length > 0 && (
+          <div className="alert-box archive-note" role="alert">
+            Clôture impossible : il reste de l’argent sur une enveloppe archivée.
+            {blockers.map(b => (
+              <div key={b.envelope.id}>{b.envelope.name} : {money(b.amount)}</div>
+            ))}
+          </div>
+        )}
         <div
-          className={close.closed ? 'btn-outline is-block' : 'btn-dark is-block'}
-          onClick={() =>
-            update(d => {
-              const c = (d.closes[year] ??= { closed: false, overrides: {} });
-              c.closed = !c.closed;
-            })
-          }
+          className={close.closed ? 'btn-outline is-block' : `btn-dark is-block${blockers.length ? ' is-disabled' : ''}`}
+          aria-disabled={blockers.length > 0 || undefined}
+          onClick={() => {
+            // A blocked closing does nothing: no write at all (spec 0070, RG17).
+            if (blockers.length === 0) update(d => void (close.closed ? reopenYear(d, year) : closeYear(d, year)));
+          }}
         >
           {close.closed ? `Rouvrir l’année ${year}` : `Clôturer l’année ${year}`}
         </div>

@@ -1,3 +1,4 @@
+import { activeEnvelopes, archivedEnvelopeOfAccount } from '../../domain/envelopeArchive';
 import { Fragment, useEffect, useState } from 'react';
 import { AccountDot, AccountPicker } from '../components/AccountPicker';
 import { AssignPicker, OFF_BUDGET_CHOICE } from '../components/AssignPicker';
@@ -172,11 +173,11 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
 
   const revenueTargets: [string, string][] = lines.filter(l => l.block === 'rev').map(l => [l.key, `${l.name} (${bankAccount(data, l.accountId)?.name ?? ''})`]);
   // Envelopes without an active account cannot take an entry (spec 0036, RG3).
-  const envelopeTargets: [string, string][] = data.envelopes.filter(e => envelopeEntryAccount(data, e.id)).map(e => [`${ENVELOPE_PREFIX}${e.id}`, envelopeLabel(e)]);
+  const envelopeTargets: [string, string][] = activeEnvelopes(data, month).filter(e => envelopeEntryAccount(data, e.id)).map(e => [`${ENVELOPE_PREFIX}${e.id}`, envelopeLabel(e)]);
   // Current accounts out of the budget (e.g. Swile) take an entry too, with no revenue line at all (spec 0042, RG1).
   const accountTargets: [string, string][] = offBudgetEntryAccounts(data).map(a => [`${ACCOUNT_PREFIX}${a.id}`, a.name]);
   const targets: [string, string][] =
-    form.type === 'var' ? lines.filter(l => l.block === 'var').map(l => [l.key, l.name]) : form.type === 'env' ? data.envelopes.map(e => [e.id, envelopeLabel(e)]) : form.type === 'fix' ? lines.filter(l => isExpenseLineBlock(l.block)).map(l => [l.key, `${l.name} (${l.block === 'cre' ? 'Crédit' : 'Fixe'}, ${bankAccount(data, l.accountId)?.name ?? ''})`]) : form.type === 'rev' ? [...revenueTargets, ...envelopeTargets, ...accountTargets] : lines.filter(l => l.block === 'epa').map(l => [l.key, lineDisplayName(data, l)]);
+    form.type === 'var' ? lines.filter(l => l.block === 'var').map(l => [l.key, l.name]) : form.type === 'env' ? activeEnvelopes(data, month).map(e => [e.id, envelopeLabel(e)]) : form.type === 'fix' ? lines.filter(l => isExpenseLineBlock(l.block)).map(l => [l.key, `${l.name} (${l.block === 'cre' ? 'Crédit' : 'Fixe'}, ${bankAccount(data, l.accountId)?.name ?? ''})`]) : form.type === 'rev' ? [...revenueTargets, ...envelopeTargets, ...accountTargets] : lines.filter(l => l.block === 'epa').map(l => [l.key, lineDisplayName(data, l)]);
   const target = targets.some(t => t[0] === form.target) ? form.target : targets[0]?.[0] ?? '';
   // An entry of money can target an envelope (spec 0036, RG1): its choice is written `env:<id>` and makes the entry a `envin`. Same form, same type chip.
   const entryEnvelopeId = form.type === 'rev' && target.startsWith(ENVELOPE_PREFIX) ? target.slice(ENVELOPE_PREFIX.length) : undefined;
@@ -279,7 +280,7 @@ function EntryTab({ month, focus, onImport }: { month: MonthKey; focus: Operatio
     setSelected(new Set());
   };
   const targetsOf = (type: TxType, payerId?: string): [string, string][] =>
-    type === 'epd' ? savingsExpenseLines(data, month, bankAccount(data, payerId)?.id ?? '').map(l => [l.key, lineDisplayName(data, l)]) : type === 'var' ? lines.filter(l => l.block === 'var').map(l => [l.key, l.name]) : type === 'env' ? data.envelopes.map(e => [e.id, envelopeLabel(e)]) : type === 'fix' ? lines.filter(l => isExpenseLineBlock(l.block)).map(l => [l.key, l.name]) : type === 'rev' ? lines.filter(l => l.block === 'rev').map(l => [l.key, l.name]) : lines.filter(l => l.block === 'epa').map(l => [l.key, lineDisplayName(data, l)]);
+    type === 'epd' ? savingsExpenseLines(data, month, bankAccount(data, payerId)?.id ?? '').map(l => [l.key, lineDisplayName(data, l)]) : type === 'var' ? lines.filter(l => l.block === 'var').map(l => [l.key, l.name]) : type === 'env' ? activeEnvelopes(data, month).map(e => [e.id, envelopeLabel(e)]) : type === 'fix' ? lines.filter(l => isExpenseLineBlock(l.block)).map(l => [l.key, l.name]) : type === 'rev' ? lines.filter(l => l.block === 'rev').map(l => [l.key, l.name]) : lines.filter(l => l.block === 'epa').map(l => [l.key, lineDisplayName(data, l)]);
   const startEdit = (t: (typeof txs)[number]) => setEditingTx({ id: t.id, label: t.label, amount: String(t.amount).replace('.', ','), date: bankDateOf(t, data), annotation: t.annotation ?? '', type: t.type, target: t.target, assignedAccountId: t.assignedAccountId ?? (t.offBudget ? OFF_BUDGET_CHOICE : ''), transferLineKey: t.transferLineKey ?? '', categoryId: t.categoryId ?? '' });
   const editPatch = editingTx && { label: editingTx.label, amount: parseAmount(editingTx.amount) ?? 0, date: editingTx.date, annotation: editingTx.annotation, type: editingTx.type, target: editingTx.target, assignedAccountId: editingTx.assignedAccountId === OFF_BUDGET_CHOICE ? null : editingTx.assignedAccountId || null, offBudget: editingTx.assignedAccountId === OFF_BUDGET_CHOICE, transferLineKey: editingTx.transferLineKey || null, categoryId: editingTx.categoryId || null };
   // The edit is tried on a copy first: a refused version (locked month, imputation or account not allowed) leaves the entry untouched and keeps the form open.
@@ -927,7 +928,7 @@ function MovementsBlock({ month, locked, movements, total }: { month: MonthKey; 
                     </select>
                     →
                     <select className="text-input" value={editing.to} onChange={e => changeTo(m, e.target.value)}>
-                      {editableAccounts.filter(a => a.id !== editing.from).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      {editableAccounts.filter(a => a.id !== editing.from && (a.id === m.toAccountId || !archivedEnvelopeOfAccount(data, a.id, m.month))).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                       {!isEnvelopeAccount(data.accounts.find(a => a.id === editing.from)) && <option value={CASH_ID}>{CASH_LABEL} (retrait)</option>}
                     </select>
                   </span>
@@ -1063,7 +1064,9 @@ function TransferFields({ month, locked, label, annotation, amount, date, onLink
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   // « Espèces » (a withdrawal, spec 0037, RG1) is a destination of any account but an envelope's; it is not an account and credits none.
   const canWithdraw = !isEnvelopeAccount(accounts.find(a => a.id === fromId));
-  const toId = toChoice === CASH_ID && canWithdraw ? CASH_ID : toChoice && toChoice !== CASH_ID && toChoice !== fromId && accounts.some(a => a.id === toChoice) ? toChoice : accounts.find(a => a.id !== fromId)?.id ?? '';
+  // The account of an archived envelope stays a source, never a destination (spec 0070, RG13).
+  const destinations = accounts.filter(a => a.id !== fromId && !archivedEnvelopeOfAccount(data, a.id, month));
+  const toId = toChoice === CASH_ID && canWithdraw ? CASH_ID : toChoice && toChoice !== CASH_ID && destinations.some(a => a.id === toChoice) ? toChoice : destinations[0]?.id ?? '';
   // Variable lines of the destination are checked boxes (spec 0045); the select keeps the envelope and the savings/investment lines (one target).
   const varLines = toId === CASH_ID ? [] : proposableLines(data, month, toId);
   const [lineKeys, setLineKeys] = useState<string[]>([]);
@@ -1087,9 +1090,9 @@ function TransferFields({ month, locked, label, annotation, amount, date, onLink
     setLineKeys([]);
     onDone();
   };
-  const accountChips = (current: string, pick: (id: string) => void, exclude?: string, withCash = false) => (
+  const accountChips = (current: string, pick: (id: string) => void, list = accounts, withCash = false) => (
     <Choice
-      options={[...accounts.filter(a => a.id !== exclude).map((a): [string, string] => [a.id, a.name]), ...(withCash ? [[CASH_ID, `${CASH_LABEL} (retrait)`] as [string, string]] : [])]}
+      options={[...list.map((a): [string, string] => [a.id, a.name]), ...(withCash ? [[CASH_ID, `${CASH_LABEL} (retrait)`] as [string, string]] : [])]}
       value={current}
       onPick={pick}
       render={(id, name) =>
@@ -1115,7 +1118,7 @@ function TransferFields({ month, locked, label, annotation, amount, date, onLink
       </div>
       <div>
         <div className="field-label is-gap">Vers</div>
-        {accountChips(toId, id => { setToChoice(id); setChosen(undefined); setLineKeys([]); }, fromId, canWithdraw)}
+        {accountChips(toId, id => { setToChoice(id); setChosen(undefined); setLineKeys([]); }, destinations, canWithdraw)}
       </div>
       <div className="form-row">
         {toId !== CASH_ID && checkedKeys.length === 0 && (

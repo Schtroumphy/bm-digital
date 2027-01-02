@@ -1,3 +1,7 @@
+import { ProvisionBreakdown } from '../components/ProvisionBreakdown';
+import { ArchiveModal } from '../components/ArchiveModal';
+import { archiveDeleteRefusal, unarchiveEnvelope } from '../../application/envelopeArchive';
+import { activeEnvelopes } from '../../domain/envelopeArchive';
 import { useMemo, useState } from 'react';
 import { EditableAmount, EditableText } from '../components/Editable';
 import { EnvelopeBalances } from '../components/EnvelopeBalances';
@@ -27,7 +31,7 @@ const HISTORY_COLUMNS = '1fr 90px 90px';
 /** Header total of the Envelopes tab: the sum of every envelope's total (virtual + cash) this month. */
 export function EnvelopesBalanceTotal({ month }: { month: MonthKey }) {
   const { data, ledger } = useStore();
-  const total = round2(data.envelopes.reduce((a, e) => a + envelopeTotal(ledger.envMonth(e.id, month)?.balance ?? 0, envelopeCash(data, e.id, month)), 0));
+  const total = round2(activeEnvelopes(data, month).reduce((a, e) => a + envelopeTotal(ledger.envMonth(e.id, month)?.balance ?? 0, envelopeCash(data, e.id, month)), 0));
   return (
     <div className="header-total">
       <span className="kpi-label">Total</span>
@@ -44,12 +48,18 @@ export function EnvelopesScreen({ month }: { month: MonthKey }) {
   const alerts = envelopeAlerts(data, ledger, year, m0);
   const alloc = monthAlloc(data, month);
   const editable = !!data.months[month]?.initialized && !isMonthLocked(data, month);
-  const drawerEnv = data.envelopes.find(e => e.id === open);
+  const drawerEnv = activeEnvelopes(data, month).find(e => e.id === open);
+  const [archiving, setArchiving] = useState<string | null>(null);
+  const toArchive = data.envelopes.find(e => e.id === archiving);
 
   return (
     <>
+      {/* Spec 0070, RG25: the formula of `Ledger` and `envelopeCash`, in plain words. */}
+      <p className="intro is-wide">
+        <b>Provision</b> = reste du mois précédent + alloué − dépenses + remboursements, espèces comprises. Ce n’est pas le solde bancaire (voir « Soldes ») : un virement ne la change pas, sauf depuis une enveloppe archivée.
+      </p>
       <div className="env-grid">
-        {data.envelopes.map(e => {
+        {activeEnvelopes(data, month).map(e => {
           const em = ledger.envMonth(e.id, month);
           const balance = em?.balance ?? 0;
           const planned = data.planned.filter(p => p.envelopeId === e.id && p.year === year && p.month === m0).reduce((a, p) => a + p.amount, 0);
@@ -64,10 +74,18 @@ export function EnvelopesScreen({ month }: { month: MonthKey }) {
               onClick={() => setOpen(e.id)}
               onContextMenu={ev =>
                 openMenu(ev, envelopeLabel(e), [
+                  // Spec 0070, RG1, RG7: the card is only shown before the archive month, so unarchiving is offered from there.
+                  e.archive
+                    ? { label: 'Désarchiver', onSelect: () => update(d => void unarchiveEnvelope(d, e.id)) }
+                    : { label: 'Archiver…', onSelect: () => setArchiving(e.id) },
                   {
                     label: 'Supprimer l’enveloppe',
                     danger: true,
                     onSelect: () => {
+                      // Spec 0070, RG23.
+                      const archive = archiveDeleteRefusal(data, e.id);
+                      if (archive === 'archived') return void window.alert(`« ${e.name} » est archivée : son passé doit rester lisible, elle ne peut pas être supprimée.`);
+                      if (archive === 'receiver') return void window.alert(`« ${e.name} » a reçu un virement d’une enveloppe archivée : elle ne peut pas être supprimée.`);
                       // Refused while the envelope holds money: it has to be emptied first (spec 0011, Q7).
                       if (round2(envelopeBalance(data, e.id)) !== 0) return void window.alert(`« ${e.name} » contient encore de l’argent. Vide-la d’abord (par exemple avec un écart constaté sur son compte), puis supprime-la.`);
                       if (!window.confirm(`Supprimer l’enveloppe « ${e.name} » ? Son compte est archivé.`)) return;
@@ -81,6 +99,7 @@ export function EnvelopesScreen({ month }: { month: MonthKey }) {
                 <span className="dot is-12" style={{ background: 'var(--t-base)' }} />
                 <EnvelopeEmojiPicker envelope={e} />
                 <span className="env-card-name">{e.name}</span>
+                {e.archive && <span className="state-chip is-gray">Archivée à partir de {monthLabel(e.archive.from).toLowerCase()}</span>}
                 <div style={{ flex: 1 }} />
                 {alert && (
                   <div className="alert-pill">
@@ -168,11 +187,13 @@ export function EnvelopesScreen({ month }: { month: MonthKey }) {
                   <div className="stat-value">{money(planned)}</div>
                 </div>
               </div>
+              <ProvisionBreakdown envelopeId={e.id} month={month} />
             </div>
           );
         })}
       </div>
       {drawerEnv && <EnvelopeDrawer env={drawerEnv} month={month} onClose={() => setOpen(null)} />}
+      {toArchive && <ArchiveModal envelope={toArchive} month={month} onClose={() => setArchiving(null)} />}
     </>
   );
 }
