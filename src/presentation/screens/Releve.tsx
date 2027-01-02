@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
+import { adjustEnvelopeCash, cashAdjustmentRefusal } from '../../application/cashAdjustments';
 import { cancelAdjustment, createAdjustment, setAccountStatement } from '../../application/checkoff';
 import { closeBlockers } from '../../application/monthClosing';
 import { accountRealDetail, isoDate, shortDate, validateBalanceDate, balanceDateBounds, type BalanceDateError } from '../../domain/checkoff';
+import { cashBalanceAt } from '../../domain/envelopeHistory';
 import { addMonths, money, monthLabel, monthName, parseMonth } from '../../domain/format';
 import { isMonthLocked, isYearClosed } from '../../domain/ledger';
+import { periodOf } from '../../domain/periods';
 import { RELEVE_KINDS, canRegularise, releveCount, releveRows, type ReleveRow, type ReleveStatus } from '../../domain/releve';
 import { releveToCsv } from '../../domain/releveCsv';
 import type { MonthKey } from '../../domain/types';
 import { AccountDot } from '../components/AccountPicker';
 import { blockerItems, MonthCloseControl, type BlockerItem } from '../components/CloseMonth';
 import { EditableAmount } from '../components/Editable';
+import { CASH_ADJUSTMENT_MESSAGE } from '../components/hints';
 import { Icon } from '../components/Icon';
 import { Spark } from '../components/Spark';
 import { BAD, GOOD, HUE, MUTED, toneVars } from '../components/tone';
@@ -121,7 +125,7 @@ export function ReleveScreen({ month, onOpenBudget, onOpenMonth }: { month: Mont
         return (
           <div key={g.kind} className="panel-lg" style={toneVars(g.kind === 'epargne' ? HUE.epa : g.kind === 'invest' ? HUE.inv : g.kind === 'enveloppe' ? HUE.obj : HUE.dep)}>
             <div className="group-head">{g.title}</div>
-            <div className="acc-grid rel-cols rel-head">
+            <div className={`acc-grid ${colsOf(g.kind)} rel-head`}>
               <span>Compte</span>
               <span>6 mois</span>
               <span className="num">Début</span>
@@ -131,6 +135,7 @@ export function ReleveScreen({ month, onOpenBudget, onOpenMonth }: { month: Mont
               <span>Date relevé</span>
               <span className="num" style={{ paddingRight: 8 }}>Solde relevé</span>
               <span className="num">Écart</span>
+              {g.kind === 'enveloppe' && <span className="num">Espèces</span>}
               <span className="num">Statut</span>
             </div>
             {list.map(r => (
@@ -145,6 +150,9 @@ export function ReleveScreen({ month, onOpenBudget, onOpenMonth }: { month: Mont
     </>
   );
 }
+
+/** The envelopes' group has one more column: their cash. */
+const colsOf = (kind: ReleveRow['kind']) => (kind === 'enveloppe' ? 'rel-cols is-env' : 'rel-cols');
 
 /** Real balances at the end of the last 6 months, the current one included (the « 6 mois » column). */
 function sparkOf(bankMonth: (id: string, m: MonthKey) => { balance: number } | null, id: string, month: MonthKey, current: number): number[] {
@@ -218,7 +226,7 @@ function ReleveLine({ row: r, month, locked, today, flash, spark }: { row: Relev
 
   return (
     <>
-      <div className={`acc-grid rel-cols acc-row rel-row${flash ? ' is-flash' : ''}${r.concerned ? '' : ' is-dim'}`}>
+      <div className={`acc-grid ${colsOf(r.kind)} acc-row rel-row${flash ? ' is-flash' : ''}${r.concerned ? '' : ' is-dim'}`}>
         <span className="rel-name" onClick={() => setOpen(o => !o)}>
           <Icon name={open ? 'chevronDown' : 'chevronRight'} size={13} />
           <AccountDot account={r.account} />
@@ -270,6 +278,7 @@ function ReleveLine({ row: r, month, locked, today, flash, spark }: { row: Relev
         <span className="num" style={{ fontWeight: 600, color: r.gap === null ? MUTED : r.gap === 0 ? GOOD : BAD }}>
           {r.gap === null ? '—' : r.gap === 0 ? '0,00 €' : money(r.gap, true)}
         </span>
+        {r.kind === 'enveloppe' && <CashCell accountId={id} month={month} locked={locked} today={today} onError={setError} />}
         <span className="rel-status">
           {canRegularise(r) && canWrite && (
             <span className="btn-quiet pt-btn" onClick={regularise}>
@@ -284,6 +293,32 @@ function ReleveLine({ row: r, month, locked, today, flash, spark }: { row: Relev
       {error && <div className="env-tile-error rel-error">{error}</div>}
       {open && <ReleveDetail row={r} month={month} locked={locked} today={today} />}
     </>
+  );
+}
+
+/**
+ * Cash of an envelope at the end of the month, or today in the current month. It can be corrected unless the month is locked or not started: the
+ * adjustment is dated the day of the balance shown, so the last day of a past month.
+ */
+function CashCell({ accountId, month, locked, today, onError }: { accountId: string; month: MonthKey; locked: boolean; today: string; onError: (e: string | null) => void }) {
+  const { data, update } = useStore();
+  const envelope = data.envelopes.find(e => e.accountId === accountId);
+  if (!envelope) return <span className="num muted">—</span>;
+  const { start, end } = periodOf(data, month);
+  const on = today < end ? today : end;
+  const cash = cashBalanceAt(data, envelope.id, on);
+  if (locked || start > today) return <span className="num muted">{money(cash)}</span>;
+  const adjust = (v: number | null) => {
+    const refused = cashAdjustmentRefusal(data, envelope.id, v ?? Number.NaN, on);
+    onError(refused ? CASH_ADJUSTMENT_MESSAGE[refused] : null);
+    if (!refused) update(d => void adjustEnvelopeCash(d, envelope.id, v ?? 0, newId('ca'), on));
+  };
+  return (
+    <div className="rel" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+      <EditableAmount id={`rel-cash:${envelope.id}`} value={cash} onCommit={adjust} className="stmt-cell" inputClassName="cell-input is-stmt" title={`Cliquer pour corriger le solde en espèces au ${shortDate(on)}`}>
+        {money(cash)}
+      </EditableAmount>
+    </div>
   );
 }
 

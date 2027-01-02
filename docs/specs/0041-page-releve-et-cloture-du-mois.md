@@ -195,3 +195,7 @@ Documentation
 ## Questions ouvertes
 
 Aucune. Décisions du développeur intégrées : Espèces exclu (ADR 0029) ; carte « Pointage par compte » en lecture seule avec lien vers la page ; archivés, clôture sur le seul mois affiché, entrée de barre latérale, date par défaut et liens du bandeau validés ; conversion de `statements` acceptée, y compris l'abandon des relevés non convertibles avec bandeau unique et le maintien de `statements` avant `firstMonth`.
+
+## Amendement (2027-01-02) — colonne « Espèces » des enveloppes
+
+Le groupe « Enveloppes » de la page a une colonne « Espèces » : le solde espèces de l'enveloppe à la fin du mois, ou celui d'aujourd'hui sur le mois en cours. Il est modifiable si le mois a commencé et n'est pas verrouillé : l'écart est enregistré comme un ajustement daté du jour du solde affiché, donc du dernier jour d'un mois passé (amende, sur cette page seulement, la spec 0026, RG32, qui date les ajustements d'aujourd'hui). Les espèces n'entrent ni dans le statut du relevé, ni dans la clôture du mois, ni dans l'export CSV. Quand une correction plus récente existe, la première d'entre elles garde le solde auquel elle menait : son montant est recalculé, et elle est supprimée s'il devient nul.
