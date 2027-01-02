@@ -167,3 +167,15 @@ describe('groupes de la clôture', () => {
     expect(d.closes[2026].overrides).toEqual({ 'bank:ep': 1111, 'acc:livret': 42 });
   });
 });
+
+describe('espèces des enveloppes (hors budget)', () => {
+  it('sont sur la ligne de l’enveloppe, hors des soldes, des totaux et de la base reportée', () => {
+    const d = base([]);
+    open(d, 'env-acc', 'Santé', 'enveloppe', 60);
+    d.envelopes = [{ id: 'sante', name: 'Santé', accountId: 'env-acc', openingCash: 40 } as BudgetData['envelopes'][number]];
+    const g = group(d, 'enveloppe')!;
+    expect(g.rows.map(r => [r.name, r.calc, r.cash])).toEqual([['Santé', 60, 40]]);
+    expect([g.tcalc, g.tcash]).toEqual([60, 40]);
+    expect([view(d).total, view(d).cash]).toEqual([60, 40]);
+  });
+});

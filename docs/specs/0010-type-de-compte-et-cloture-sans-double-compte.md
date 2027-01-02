@@ -195,3 +195,7 @@ Les soldes de la clôture (`bank:<id>`) viennent du **solde réel** (écritures)
 ## Amendement — spec 0037 (2026-11-03)
 
 Le compte « Espèces » quitte la clôture (annuelle) : il n'y figure plus. ADR : [0029](../adr/0029-compte-especes-masque-et-depenses-sans-compte.md).
+
+## Amendement (2027-01-02) — espèces des enveloppes
+
+Complète la limite D2 de la spec 0026. Le groupe « Enveloppes » a une colonne « Espèces » : le solde espèces de chaque enveloppe au 31 décembre, non ajustable, avec son total. Ce montant n'entre ni dans les soldes, ni dans les totaux de soldes, ni dans la « Base reportée ». Le récapitulatif l'affiche hors budget (« Espèces des enveloppes ») et le compte dans « Total avec les ajouts » (spec 0065), nommé « Total avec les espèces » quand il n'y a aucun ajout.
