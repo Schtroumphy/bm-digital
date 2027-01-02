@@ -32,6 +32,21 @@ export type CashAdjustmentResult = 'ok' | CashAdjustmentRefusal;
 const monthOfDay = (d: BudgetData, date: string) => monthOfDate(d, date) ?? date.slice(0, 7);
 
 /**
+ * The adjustments once `amount` is recorded on `date`. The first later correction of the envelope was a balance the user really counted: it
+ * gives back what the new one takes, so the balance it led to stays the same, and it disappears when nothing is left of it.
+ */
+function withAdjustment(d: BudgetData, envelopeId: string, amount: number, id: string, date: string): CashAdjustment[] {
+  const all = d.cashAdjustments ?? [];
+  const next = all.filter(a => a.envelopeId === envelopeId && a.date > date).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const kept = all.flatMap(a => {
+    if (a !== next) return [a];
+    const rest = round2(a.amount - amount);
+    return rest === 0 ? [] : [{ ...a, amount: rest }];
+  });
+  return [...kept, { id, envelopeId, date, amount }];
+}
+
+/**
  * Why the cash balance of an envelope cannot be set to `target` today, or null when it can (RG30, RG33). The check is done with the adjustment
  * applied: the lowest balance from `today` on, later moves included (a cash expense dated later), must stay ≥ 0.
  */
@@ -46,7 +61,7 @@ export function cashAdjustmentRefusal(d: BudgetData, envelopeId: string, target:
   if (compareMonths(month, account.openingMonth) < 0) return 'before_opening';
   const amount = round2(round2(target) - cashBalanceAt(d, envelopeId, today));
   if (amount === 0) return null;
-  const candidate: BudgetData = { ...d, cashAdjustments: [...(d.cashAdjustments ?? []), { id: '', envelopeId, date: today, amount }] };
+  const candidate: BudgetData = { ...d, cashAdjustments: withAdjustment(d, envelopeId, amount, '', today) };
   return lowestCashBalance(candidate, envelopeId, e.openingCash, today) < 0 ? 'negative' : null;
 }
 
@@ -58,7 +73,7 @@ export function adjustEnvelopeCash(d: BudgetData, envelopeId: string, target: nu
   const refusal = cashAdjustmentRefusal(d, envelopeId, target, today);
   if (refusal) return refusal;
   const amount = round2(round2(target) - cashBalanceAt(d, envelopeId, today));
-  if (amount !== 0) (d.cashAdjustments ??= []).push({ id, envelopeId, date: today, amount });
+  if (amount !== 0) d.cashAdjustments = withAdjustment(d, envelopeId, amount, id, today);
   return 'ok';
 }
 

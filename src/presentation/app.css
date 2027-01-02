@@ -533,6 +533,7 @@ button.flow-cell:focus-visible { outline: 2px solid var(--ink); outline-offset: 
 .group-head.is-icon { display: flex; align-items: center; gap: 9px; padding: 11px 18px; }
 .acc-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) 96px 104px 96px 96px 108px 128px 100px 106px; column-gap: 10px; padding: 0 20px; }
 .rel-cols { grid-template-columns: minmax(0, 1.3fr) 92px 94px 88px 88px 104px 128px 118px 88px 190px; }
+.rel-cols.is-env { grid-template-columns: minmax(0, 1.3fr) 92px 94px 88px 88px 104px 128px 118px 88px 96px 190px; }
 .rel-head { padding: 10px 20px 4px; font-size: 10.5px; font-weight: 600; color: rgba(32, 30, 29, 0.5); text-transform: uppercase; letter-spacing: 0.04em; }
 .rel-row { transition: background 0.4s; }
 .rel-row.is-flash { background: oklch(0.95 0.06 85); }

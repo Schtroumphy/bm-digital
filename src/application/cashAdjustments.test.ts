@@ -173,6 +173,18 @@ describe('ajustement du solde espèces d’une enveloppe (spec 0026, amendement 
     expect(cashOf(d)).toBe(60);
   });
 
+  it('corriger une date passée conserve le solde de la correction suivante', () => {
+    const d = started();
+    adjustEnvelopeCash(d, 'loisirs', 10, 'ca1', '2026-12-20'); // −50
+    expect(adjustEnvelopeCash(d, 'loisirs', 0, 'ca2', TODAY)).toBe('ok'); // −60
+    expect(cashBalanceAt(d, 'loisirs', TODAY)).toBe(0);
+    expect(cashBalanceAt(d, 'loisirs', '2026-12-20')).toBe(10);
+    // The same balance as the later correction: nothing is left of it.
+    expect(adjustEnvelopeCash(d, 'loisirs', 10, 'ca3', '2026-12-10')).toBe('ok');
+    expect(d.cashAdjustments!.map(a => a.id)).toEqual(['ca2', 'ca3']);
+    expect(cashBalanceAt(d, 'loisirs', '2026-12-20')).toBe(10);
+  });
+
   it('RG27: supprimer une enveloppe supprime ses ajustements', () => {
     const d = started();
     d.accounts.find(a => a.id === d.envelopes[0].accountId)!.openingBalance = 0;
